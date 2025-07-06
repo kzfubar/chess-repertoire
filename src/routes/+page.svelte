@@ -29,9 +29,19 @@ let moveTree = {
   variations: []
 };
 
+// Repertoire management
+let repertoires = [
+  { id: 'white-default', name: 'White Repertoire', color: 'white', notes: '', moveTree: { fen: 'start', moves: [] } },
+  { id: 'black-default', name: 'Black Repertoire', color: 'black', notes: '', moveTree: { fen: 'start', moves: [] } }
+];
+let selectedRepertoireId = 'white-default';
+
 onMount(async () => {
   const { Chess } = await import('chess.js');
   chess = new Chess();
+
+  // Load saved repertoires from localStorage
+  loadRepertoires();
 
   board = Chessground(boardElement, {
     fen: 'start',
@@ -87,6 +97,13 @@ onMount(async () => {
     }
     if (e.key === 'b' || e.key === 'B') {
       toggleRepertoireColor();
+    }
+    // Arrow key navigation
+    if (e.key === 'ArrowLeft') {
+      goBackOneMove();
+    }
+    if (e.key === 'ArrowRight') {
+      goForwardOneMove();
     }
   });
 });
@@ -161,7 +178,7 @@ function addMoveToTree(from, to, san) {
   currentPosition = currentPosition; // trigger reactivity
 }
 
-function updateBoard() {
+async function updateBoard() {
   if (board) {
     legalMoves = getLegalMoves();
     board.set({ 
@@ -170,7 +187,37 @@ function updateBoard() {
         dests: selectedSquare ? new Map([[selectedSquare, legalMoves.get(selectedSquare) || []]]) : legalMoves
       }
     });
+    // Always update opening explorer when board state changes
+    fetchLichessOpening();
   }
+}
+
+async function goBackOneMove() {
+  if (currentPosition.moves.length === 0) return;
+  
+  // Remove the last move from the current position
+  currentPosition.moves.pop();
+  currentPosition = currentPosition; // trigger reactivity
+  
+  // Update chess position
+  const { Chess } = await import('chess.js');
+  chess = new Chess();
+  
+  // Replay all moves up to the new current position
+  for (let i = 0; i < currentPosition.moves.length; i++) {
+    chess.move(currentPosition.moves[i]);
+  }
+  
+  // Update FEN and board
+  fen = chess.fen();
+  selectedSquare = null;
+  updateBoard();
+}
+
+function goForwardOneMove() {
+  // This would require storing the full move history to replay
+  // For now, we'll just show a message that this feature needs the full history
+  alert('Forward navigation requires storing full move history. This feature will be implemented in a future update.');
 }
 
 function toggleBoardOrientation() {
@@ -271,32 +318,78 @@ function addMoveNote(moveIndex, note) {
 }
 
 function saveRepertoire() {
-  const repertoire = {
-    name: repertoireName,
-    notes: repertoireNotes,
-    moveTree: currentPosition,
-    createdAt: new Date().toISOString()
-  };
-  
-  localStorage.setItem('chessRepertoire', JSON.stringify(repertoire));
-  alert('Repertoire saved!');
+  const selectedRepertoire = repertoires.find(r => r.id === selectedRepertoireId);
+  if (selectedRepertoire) {
+    selectedRepertoire.moveTree = currentPosition;
+    selectedRepertoire.notes = repertoireNotes;
+    saveRepertoires();
+    alert('Repertoire saved!');
+  }
 }
 
-function loadRepertoire() {
-  const saved = localStorage.getItem('chessRepertoire');
+function loadRepertoires() {
+  const saved = localStorage.getItem('chessRepertoires');
   if (saved) {
-    const repertoire = JSON.parse(saved);
-    repertoireName = repertoire.name;
-    repertoireNotes = repertoire.notes;
-    currentPosition = repertoire.moveTree;
+    const savedRepertoires = JSON.parse(saved);
+    repertoires = savedRepertoires;
+  }
+  
+  // Load the selected repertoire
+  loadSelectedRepertoire();
+}
+
+function saveRepertoires() {
+  localStorage.setItem('chessRepertoires', JSON.stringify(repertoires));
+}
+
+async function loadSelectedRepertoire() {
+  const selectedRepertoire = repertoires.find(r => r.id === selectedRepertoireId);
+  if (selectedRepertoire) {
+    repertoireName = selectedRepertoire.name;
+    repertoireNotes = selectedRepertoire.notes;
+    currentPosition = selectedRepertoire.moveTree;
+    repertoireColor = selectedRepertoire.color;
     
     // Update board to current position
     if (currentPosition.moves.length > 0) {
       const lastMove = currentPosition.moves[currentPosition.moves.length - 1];
       fen = lastMove.fen;
       updateBoard();
+    } else {
+      // Reset to starting position
+      resetBoard();
     }
   }
+}
+
+function createNewRepertoire() {
+  const name = prompt('Enter repertoire name:');
+  if (!name) return;
+  
+  const color = prompt('Enter color (white/black):').toLowerCase();
+  if (color !== 'white' && color !== 'black') {
+    alert('Color must be "white" or "black"');
+    return;
+  }
+  
+  const newRepertoire = {
+    id: Date.now().toString(),
+    name: name,
+    color: color,
+    notes: '',
+    moveTree: { fen: 'start', moves: [] }
+  };
+  
+  repertoires.push(newRepertoire);
+  selectedRepertoireId = newRepertoire.id;
+  saveRepertoires();
+  loadSelectedRepertoire();
+  
+  alert(`New ${color} repertoire "${name}" created!`);
+}
+
+async function onRepertoireChange() {
+  await loadSelectedRepertoire();
 }
 
 async function fetchLichessOpening() {
@@ -368,13 +461,23 @@ function clearMoveArrow() {
   <h1>Chess Repertoire Builder</h1>
   
   <div class="controls">
-    <input 
-      bind:value={repertoireName} 
-      placeholder="Repertoire Name" 
-      class="repertoire-name"
-    />
+    <div class="repertoire-selector">
+      <label for="repertoire-select">Select Repertoire:</label>
+      <select 
+        id="repertoire-select"
+        bind:value={selectedRepertoireId} 
+        on:change={onRepertoireChange}
+        class="repertoire-dropdown"
+      >
+        {#each repertoires as repertoire}
+          <option value={repertoire.id}>
+            {repertoire.name} ({repertoire.color})
+          </option>
+        {/each}
+      </select>
+    </div>
+    <button on:click={createNewRepertoire} class="btn btn-success">Create New Repertoire</button>
     <button on:click={saveRepertoire} class="btn btn-primary">Save Repertoire</button>
-    <button on:click={loadRepertoire} class="btn btn-secondary">Load Repertoire</button>
     <button on:click={resetBoard} class="btn btn-warning">Reset Board</button>
     <button on:click={fetchLichessOpening} class="btn btn-info">Show Lichess Data</button>
     <button on:click={toggleRepertoireColor} class="btn btn-repertoire">
@@ -410,6 +513,8 @@ function clearMoveArrow() {
             <li>Press Escape to clear selection</li>
             <li>Press F to flip board</li>
             <li>Press B to toggle repertoire color</li>
+            <li>Press ← to go back one move</li>
+            <li>Press → to go forward one move</li>
           </ul>
         </div>
       </div>
@@ -486,6 +591,28 @@ function clearMoveArrow() {
     display: flex;
     gap: 10px;
     flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .repertoire-selector {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .repertoire-selector label {
+    font-size: 12px;
+    font-weight: bold;
+    color: #495057;
+  }
+
+  .repertoire-dropdown {
+    padding: 8px 12px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    font-size: 14px;
+    background: white;
+    min-width: 200px;
   }
 
   .btn {
@@ -500,6 +627,7 @@ function clearMoveArrow() {
   .btn-secondary { background-color: #6c757d; color: white; }
   .btn-warning { background-color: #ffc107; color: black; }
   .btn-info { background-color: #17a2b8; color: white; }
+  .btn-success { background-color: #28a745; color: white; }
   .btn-small { padding: 4px 8px; font-size: 12px; }
   .btn-orientation { background-color: #28a745; color: white; }
   .btn-repertoire { background-color: #6f42c1; color: white; }
