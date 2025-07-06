@@ -299,6 +299,26 @@ async function resetBoard() {
   selectedSquare = null;
   updateBoard();
 }
+
+async function makeMove(san) {
+  const { Chess } = await import('chess.js');
+  const move = chess.move(san);
+  if (move) {
+    fen = chess.fen();
+    addMoveToTree(move.from, move.to, move.san);
+    selectedSquare = null;
+    legalMoves = getLegalMoves();
+    updateBoard();
+  }
+}
+
+function getMovePercents(move) {
+  const total = move.white + move.black + move.draws;
+  const whitePct = total ? Math.round((move.white / total) * 100) : 0;
+  const drawPct = total ? Math.round((move.draws / total) * 100) : 0;
+  const blackPct = total ? 100 - whitePct - drawPct : 0;
+  return { total, whitePct, drawPct, blackPct };
+}
 </script>
 
 <div class="container">
@@ -352,54 +372,70 @@ async function resetBoard() {
         class="notes-textarea"
       ></textarea>
       
-      <h3>Move Tree</h3>
-      <div class="move-tree">
-        {#each currentPosition.moves as move, i}
-          <div class="move-item" class:selected={selectedMoveIndex === i}>
-            <span class="move-number">{Math.floor(i/2) + 1}.</span>
-            <span class="move-san">{move.san}</span>
-            <div class="move-actions">
-              <button on:click={() => selectedMoveIndex = i} class="btn-small">Edit</button>
-              <button on:click={() => addVariation(i)} class="btn-small">Add Variation</button>
+      <h3>Opening Explorer</h3>
+      {#if openingData}
+        <div class="opening-explorer">
+          <div class="opening-stats-compact">
+            <div class="stat-compact">
+              <span class="stat-label">Total:</span>
+              <span class="stat-value">{openingData.white + openingData.black + openingData.draws}</span>
             </div>
-            {#if move.notes}
-              <div class="move-notes">📝 {move.notes}</div>
-            {/if}
-            {#if move.variations && move.variations.length > 0}
-              <div class="variations">
-                {#each move.variations as variation, vIndex}
-                  <div class="variation-item">
-                    <span class="variation-label">Variation {vIndex + 1}</span>
-                    <span class="variation-moves">{variation.moves.length} moves</span>
-                  </div>
-                {/each}
-              </div>
-            {/if}
           </div>
-        {/each}
-      </div>
-
-      {#if selectedMoveIndex >= 0}
-        <div class="move-editor">
-          <h4>Edit Move {selectedMoveIndex + 1}</h4>
-          <textarea 
-            placeholder="Add notes for this move..."
-            class="move-notes-input"
-            on:input={(e) => addMoveNote(selectedMoveIndex, e.target.value)}
-            value={currentPosition.moves[selectedMoveIndex]?.notes || ''}
-          ></textarea>
-          <button on:click={() => selectedMoveIndex = -1} class="btn-small">Close</button>
+          {#if openingData.moves && openingData.moves.length > 0}
+            <div class="moves-rows">
+              {#each openingData.moves.slice(0, 10) as move (move.san)}
+                {#if move}
+                  <div class="move-row" on:click={() => makeMove(move.san)}>
+                    <span class="move-san-compact">{move.san}</span>
+                    <span class="move-games-compact">{getMovePercents(move).total.toLocaleString()}</span>
+                    <span class="move-pct-compact">
+                      {#if getMovePercents(move).whitePct + getMovePercents(move).drawPct + getMovePercents(move).blackPct > 0}
+                        {getMovePercents(move).whitePct + getMovePercents(move).drawPct + getMovePercents(move).blackPct === 100
+                          ? getMovePercents(move).whitePct
+                          : getMovePercents(move).whitePct + 1}%
+                      {:else}
+                        0%
+                      {/if}
+                    </span>
+                    <div class="bar-container">
+                      <div class="bar-white" style="width: {getMovePercents(move).whitePct}%;"></div>
+                      <div class="bar-draw" style="width: {getMovePercents(move).drawPct}%; left: {getMovePercents(move).whitePct}%;"></div>
+                      <div class="bar-black" style="width: {getMovePercents(move).blackPct}%; left: {getMovePercents(move).whitePct + getMovePercents(move).drawPct}%;"></div>
+                      <div class="bar-labels">
+                        <span class="bar-label bar-label-white">{getMovePercents(move).whitePct}%</span>
+                        {#if getMovePercents(move).drawPct > 0}
+                          <span class="bar-label bar-label-draw">{getMovePercents(move).drawPct}%</span>
+                        {/if}
+                        <span class="bar-label bar-label-black">{getMovePercents(move).blackPct}%</span>
+                      </div>
+                    </div>
+                  </div>
+                {/if}
+              {/each}
+            </div>
+          {/if}
+        </div>
+      {:else}
+        <div class="explorer-placeholder">
+          <p>Click "Show Lichess Data" to see opening statistics</p>
         </div>
       {/if}
+      
+      <h3>Move History</h3>
+      <div class="move-history">
+        {#each currentPosition.moves as move, i}
+          <span class="move-history-item">
+            {#if i % 2 === 0}
+              <span class="move-number">{Math.floor(i/2) + 1}.</span>
+            {/if}
+            <span class="move-san-history">{move.san}</span>
+          </span>
+        {/each}
+      </div>
     </div>
   </div>
 
-  {#if openingData}
-    <div class="opening-data">
-      <h3>Lichess Opening Explorer</h3>
-      <pre>{JSON.stringify(openingData, null, 2)}</pre>
-    </div>
-  {/if}
+
 </div>
 
 <style>
@@ -563,19 +599,219 @@ async function resetBoard() {
     margin-bottom: 10px;
   }
 
-  .opening-data {
-    margin-top: 30px;
-    padding: 20px;
-    background: #f8f9fa;
-    border-radius: 8px;
+  .opening-explorer {
+    background: white;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    padding: 15px;
+    margin-bottom: 20px;
   }
 
-  .opening-data pre {
-    max-height: 300px;
-    overflow-y: auto;
-    background: white;
-    padding: 15px;
+  .opening-stats-compact {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 15px;
+    padding: 8px;
+    background: #f8f9fa;
     border-radius: 4px;
+  }
+
+  .stat-compact {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .stat-compact .stat-label {
+    font-size: 10px;
+    color: #6c757d;
+    font-weight: normal;
+  }
+
+  .stat-compact .stat-value {
+    font-size: 14px;
+    font-weight: bold;
+    color: #007bff;
+  }
+
+  .moves-compact {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+
+  .move-compact {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 12px;
+    background: #f8f9fa;
+    border: 1px solid #e9ecef;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: background-color 0.2s;
+  }
+
+  .move-compact:hover {
+    background: #e9ecef;
+  }
+
+  .move-san-compact {
+    font-family: monospace;
+    font-size: 14px;
+    font-weight: bold;
+  }
+
+  .move-freq-compact {
+    font-size: 12px;
+    color: #28a745;
+    font-weight: bold;
+  }
+
+  .move-games-compact {
+    font-size: 10px;
+    color: #6c757d;
+  }
+
+  .explorer-placeholder {
+    text-align: center;
+    padding: 20px;
+    color: #6c757d;
+    background: #f8f9fa;
+    border-radius: 4px;
+  }
+
+  .move-history {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px;
+    background: #f8f9fa;
+    border-radius: 4px;
+    font-family: monospace;
+  }
+
+  .move-history-item {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .move-number {
+    font-weight: bold;
+    color: #495057;
+  }
+
+  .move-san-history {
+    font-size: 14px;
+  }
+
+  .moves-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .move-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 0;
+    border-bottom: 1px solid #f0f0f0;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  .move-row:last-child {
+    border-bottom: none;
+  }
+  .move-san-compact {
+    width: 36px;
+    font-family: monospace;
+    font-weight: bold;
+    color: #fff;
+    background: #333;
+    border-radius: 3px;
+    text-align: center;
+    padding: 2px 0;
+    margin-right: 4px;
+  }
+  .move-games-compact {
+    width: 80px;
+    color: #888;
+    font-size: 12px;
+    text-align: right;
+    margin-right: 8px;
+  }
+  .move-pct-compact {
+    width: 36px;
+    color: #888;
+    font-size: 12px;
+    text-align: right;
+    margin-right: 8px;
+  }
+  .bar-container {
+    position: relative;
+    flex: 1;
+    height: 22px;
+    background: #222;
+    border-radius: 4px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    min-width: 120px;
+    margin-left: 8px;
+  }
+  .bar-white {
+    position: absolute;
+    left: 0;
+    top: 0;
+    height: 100%;
+    background: #fff;
+    z-index: 1;
+  }
+  .bar-draw {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    background: #bbb;
+    z-index: 2;
+  }
+  .bar-black {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    background: #222;
+    z-index: 3;
+  }
+  .bar-labels {
+    position: absolute;
+    width: 100%;
+    top: 0;
+    left: 0;
+    height: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    z-index: 4;
+    pointer-events: none;
+    font-size: 12px;
+    color: #fff;
+    padding: 0 6px;
+  }
+  .bar-label-white {
+    color: #222;
+    font-weight: bold;
+  }
+  .bar-label-draw {
+    color: #222;
+    font-weight: bold;
+    text-align: center;
+    flex: 1;
+  }
+  .bar-label-black {
+    color: #fff;
+    font-weight: bold;
+    text-align: right;
   }
 
   @media (max-width: 768px) {
