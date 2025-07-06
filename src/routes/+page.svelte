@@ -66,11 +66,14 @@ onMount(async () => {
   // Initialize legal moves
   legalMoves = getLegalMoves();
   
-  // Add keyboard event listener for Escape key
+  // Add keyboard event listener for Escape key and flip board
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && selectedSquare) {
       selectedSquare = null;
       board.set({ movable: { dests: getLegalMoves() } });
+    }
+    if (e.key === 'f' || e.key === 'F') {
+      toggleBoardOrientation();
     }
   });
 });
@@ -298,9 +301,6 @@ async function resetBoard() {
     <button on:click={loadRepertoire} class="btn btn-secondary">Load Repertoire</button>
     <button on:click={resetBoard} class="btn btn-warning">Reset Board</button>
     <button on:click={fetchLichessOpening} class="btn btn-info">Show Lichess Data</button>
-    <button on:click={toggleBoardOrientation} class="btn btn-orientation">
-      Flip Board ({boardOrientation === 'white' ? 'White' : 'Black'} View)
-    </button>
   </div>
 
   <div class="main-content">
@@ -320,6 +320,7 @@ async function resetBoard() {
             <li>Click a piece, then click destination</li>
             <li>Click any square to deselect</li>
             <li>Press Escape to clear selection</li>
+            <li>Press F to flip board</li>
           </ul>
         </div>
       </div>
