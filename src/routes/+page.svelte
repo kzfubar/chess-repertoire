@@ -388,25 +388,16 @@ function getMovePercents(move) {
                   <div class="move-row" on:click={() => makeMove(move.san)}>
                     <span class="move-san-compact">{move.san}</span>
                     <span class="move-games-compact">{getMovePercents(move).total.toLocaleString()}</span>
-                    <span class="move-pct-compact">
-                      {#if getMovePercents(move).whitePct + getMovePercents(move).drawPct + getMovePercents(move).blackPct > 0}
-                        {getMovePercents(move).whitePct + getMovePercents(move).drawPct + getMovePercents(move).blackPct === 100
-                          ? getMovePercents(move).whitePct
-                          : getMovePercents(move).whitePct + 1}%
-                      {:else}
-                        0%
-                      {/if}
-                    </span>
                     <div class="bar-container">
                       <div class="bar-white" style="width: {getMovePercents(move).whitePct}%;"></div>
                       <div class="bar-draw" style="width: {getMovePercents(move).drawPct}%; left: {getMovePercents(move).whitePct}%;"></div>
                       <div class="bar-black" style="width: {getMovePercents(move).blackPct}%; left: {getMovePercents(move).whitePct + getMovePercents(move).drawPct}%;"></div>
                       <div class="bar-labels">
-                        <span class="bar-label bar-label-white">{getMovePercents(move).whitePct}%</span>
+                        <span class="bar-label bar-label-white" style="left:0;width:{getMovePercents(move).whitePct}%;">{getMovePercents(move).whitePct}%</span>
                         {#if getMovePercents(move).drawPct > 0}
-                          <span class="bar-label bar-label-draw">{getMovePercents(move).drawPct}%</span>
+                          <span class="bar-label bar-label-draw" style="left:{getMovePercents(move).whitePct}%;width:{getMovePercents(move).drawPct}%;">{getMovePercents(move).drawPct}%</span>
                         {/if}
-                        <span class="bar-label bar-label-black">{getMovePercents(move).blackPct}%</span>
+                        <span class="bar-label bar-label-black" style="left:{getMovePercents(move).whitePct + getMovePercents(move).drawPct}%;width:{getMovePercents(move).blackPct}%;">{getMovePercents(move).blackPct}%</span>
                       </div>
                     </div>
                   </div>
@@ -753,7 +744,8 @@ function getMovePercents(move) {
     position: relative;
     flex: 1;
     height: 22px;
-    background: #222;
+    background: #d6d8db;
+    border: 1px solid #bfc2c7;
     border-radius: 4px;
     overflow: hidden;
     display: flex;
@@ -789,29 +781,30 @@ function getMovePercents(move) {
     top: 0;
     left: 0;
     height: 100%;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    z-index: 4;
     pointer-events: none;
+    z-index: 4;
+  }
+  .bar-label {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: bold;
+    text-align: center;
     font-size: 12px;
-    color: #fff;
-    padding: 0 6px;
+    pointer-events: none;
+    overflow: hidden;
   }
   .bar-label-white {
     color: #222;
-    font-weight: bold;
   }
   .bar-label-draw {
     color: #222;
-    font-weight: bold;
-    text-align: center;
-    flex: 1;
   }
   .bar-label-black {
     color: #fff;
-    font-weight: bold;
-    text-align: right;
   }
 
   @media (max-width: 768px) {
