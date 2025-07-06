@@ -615,15 +615,15 @@ function getMovePercents(move) {
     background: white;
     border: 1px solid #ddd;
     border-radius: 4px;
-    padding: 15px;
-    margin-bottom: 20px;
+    padding: 8px;
+    margin-bottom: 10px;
   }
 
   .opening-stats-compact {
     display: flex;
     justify-content: space-between;
-    margin-bottom: 15px;
-    padding: 8px;
+    margin-bottom: 8px;
+    padding: 4px;
     background: #f8f9fa;
     border-radius: 4px;
   }
@@ -722,16 +722,16 @@ function getMovePercents(move) {
   .moves-rows {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 3px;
   }
   .move-row {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 6px 0;
+    padding: 3px 0;
     border-bottom: 1px solid #f0f0f0;
     cursor: pointer;
-    font-size: 14px;
+    font-size: 12px;
   }
   .move-row:last-child {
     border-bottom: none;
@@ -750,7 +750,7 @@ function getMovePercents(move) {
   .move-games-compact {
     width: 80px;
     color: #888;
-    font-size: 12px;
+    font-size: 10px;
     text-align: right;
     margin-right: 8px;
   }
@@ -764,7 +764,7 @@ function getMovePercents(move) {
   .bar-container {
     position: relative;
     flex: 1;
-    height: 22px;
+    height: 16px;
     background: #d6d8db;
     border: 1px solid #bfc2c7;
     border-radius: 4px;
@@ -814,7 +814,7 @@ function getMovePercents(move) {
     justify-content: center;
     font-weight: bold;
     text-align: center;
-    font-size: 12px;
+    font-size: 10px;
     pointer-events: none;
     overflow: hidden;
   }
