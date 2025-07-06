@@ -339,8 +339,16 @@ function getMovePercents(move) {
     </button>
   </div>
 
-  <div class="main-content">
-    <div class="board-section">
+  <div class="main-content-3col">
+    <div class="notes-section">
+      <h3>Repertoire Notes</h3>
+      <textarea 
+        bind:value={repertoireNotes} 
+        placeholder="Add general notes about this repertoire..."
+        class="notes-textarea"
+      ></textarea>
+    </div>
+    <div class="board-section centered">
       <div bind:this={boardElement} class="chess-board cg-board"></div>
       <div class="position-info">
         <p><strong>Current FEN:</strong> {fen}</p>
@@ -363,15 +371,7 @@ function getMovePercents(move) {
         </div>
       </div>
     </div>
-
-    <div class="repertoire-section">
-      <h3>Repertoire Notes</h3>
-      <textarea 
-        bind:value={repertoireNotes} 
-        placeholder="Add general notes about this repertoire..."
-        class="notes-textarea"
-      ></textarea>
-      
+    <div class="explorer-section">
       <h3>Opening Explorer</h3>
       {#if openingData}
         <div class="opening-explorer">
@@ -411,7 +411,6 @@ function getMovePercents(move) {
           <p>Click "Show Lichess Data" to see opening statistics</p>
         </div>
       {/if}
-      
       <h3>Move History</h3>
       <div class="move-history">
         {#each currentPosition.moves as move, i}
@@ -459,16 +458,38 @@ function getMovePercents(move) {
   .btn-orientation { background-color: #28a745; color: white; }
   .btn-repertoire { background-color: #6f42c1; color: white; }
 
-  .main-content {
+  .main-content-3col {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr 420px 1.2fr;
     gap: 30px;
+    align-items: flex-start;
+    margin-top: 30px;
   }
-
-  .board-section {
+  .notes-section {
+    background: #f8f9fa;
+    padding: 20px;
+    border-radius: 8px;
+    min-width: 220px;
+    max-width: 320px;
+    height: fit-content;
+  }
+  .explorer-section {
+    background: #f8f9fa;
+    padding: 20px;
+    border-radius: 8px;
+    min-width: 260px;
+    max-width: 400px;
+    height: fit-content;
+  }
+  .centered {
     display: flex;
     flex-direction: column;
     align-items: center;
+    justify-content: flex-start;
+  }
+
+  .board-section {
+    /* now handled by .centered */
   }
 
   .chess-board {
@@ -808,10 +829,14 @@ function getMovePercents(move) {
   }
 
   @media (max-width: 768px) {
-    .main-content {
+    .main-content-3col {
       grid-template-columns: 1fr;
     }
-    
+    .notes-section, .explorer-section {
+      max-width: 100%;
+      min-width: 0;
+      margin-bottom: 20px;
+    }
     .chess-board {
       width: 300px;
       height: 300px;
