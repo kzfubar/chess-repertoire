@@ -18,6 +18,7 @@ let selectedSquare = null;
 let legalMoves = new Map();
 let boardOrientation = 'white'; // 'white' or 'black'
 let repertoireColor = 'white'; // 'white' or 'black' - which side we're building repertoire for
+let hoveredMove = null; // Track hovered move for arrows
 
 // Enhanced move tree structure
 let moveTree = {
@@ -40,6 +41,13 @@ onMount(async () => {
       dests: getLegalMoves()
     },
     orientation: boardOrientation, // Pass orientation
+    drawable: {
+      enabled: true,
+      visible: true,
+      defaultSnapToValidMove: true,
+      eraseOnClick: false,
+      shapes: []
+    },
     events: {
       move: (orig, dest, piece) => {
         // Handle pawn promotion
@@ -56,6 +64,7 @@ onMount(async () => {
           selectedSquare = null;
           legalMoves = getLegalMoves();
           updateBoard();
+          fetchLichessOpening(); // Update opening explorer after move
         }
       },
       select: (key) => {
@@ -183,6 +192,13 @@ function toggleBoardOrientation() {
       color: 'both',
       dests: getLegalMoves()
     },
+    drawable: {
+      enabled: true,
+      visible: true,
+      defaultSnapToValidMove: true,
+      eraseOnClick: false,
+      shapes: []
+    },
     events: {
       move: (orig, dest, piece) => {
         let promotion = 'q';
@@ -197,6 +213,7 @@ function toggleBoardOrientation() {
           selectedSquare = null;
           legalMoves = getLegalMoves();
           updateBoard();
+          fetchLichessOpening(); // Update opening explorer after move
         }
       },
       select: (key) => {
@@ -309,6 +326,8 @@ async function makeMove(san) {
     selectedSquare = null;
     legalMoves = getLegalMoves();
     updateBoard();
+    clearMoveArrow(); // Clear any hover arrows when making a move
+    await fetchLichessOpening(); // Update opening explorer after making a move
   }
 }
 
@@ -318,6 +337,30 @@ function getMovePercents(move) {
   const drawPct = total ? Math.round((move.draws / total) * 100) : 0;
   const blackPct = total ? 100 - whitePct - drawPct : 0;
   return { total, whitePct, drawPct, blackPct };
+}
+
+async function showMoveArrow(move) {
+  if (!board || !move) return;
+  
+  // Parse the move to get from and to squares
+  const { Chess } = await import('chess.js');
+  const tempChess = new Chess(fen === 'start' ? undefined : fen);
+  const moveObj = tempChess.move(move.san);
+  
+  if (moveObj) {
+    // Add arrow from origin to destination
+    board.setShapes([{
+      orig: moveObj.from,
+      dest: moveObj.to,
+      brush: 'blue'
+    }]);
+  }
+}
+
+function clearMoveArrow() {
+  if (board) {
+    board.setShapes([]);
+  }
 }
 </script>
 
@@ -385,7 +428,10 @@ function getMovePercents(move) {
             <div class="moves-rows">
               {#each openingData.moves.slice(0, 10) as move (move.san)}
                 {#if move}
-                  <div class="move-row" on:click={() => makeMove(move.san)}>
+                  <div class="move-row" 
+                       on:click={() => makeMove(move.san)}
+                       on:mouseenter={() => showMoveArrow(move)}
+                       on:mouseleave={() => clearMoveArrow()}>
                     <span class="move-san-compact">{move.san}</span>
                     <span class="move-games-compact">{getMovePercents(move).total.toLocaleString()}</span>
                     <div class="bar-container">
