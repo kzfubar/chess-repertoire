@@ -17,6 +17,7 @@ let repertoireNotes = '';
 let selectedSquare = null;
 let legalMoves = new Map();
 let boardOrientation = 'white'; // 'white' or 'black'
+let repertoireColor = 'white'; // 'white' or 'black' - which side we're building repertoire for
 
 // Enhanced move tree structure
 let moveTree = {
@@ -74,6 +75,9 @@ onMount(async () => {
     }
     if (e.key === 'f' || e.key === 'F') {
       toggleBoardOrientation();
+    }
+    if (e.key === 'b' || e.key === 'B') {
+      toggleRepertoireColor();
     }
   });
 });
@@ -206,6 +210,15 @@ function toggleBoardOrientation() {
   board.redrawAll();
 }
 
+function toggleRepertoireColor() {
+  repertoireColor = repertoireColor === 'white' ? 'black' : 'white';
+  
+  // Automatically flip board orientation to match repertoire color
+  if (boardOrientation !== repertoireColor) {
+    toggleBoardOrientation();
+  }
+}
+
 async function goToPosition(targetFen) {
   const { Chess } = await import('chess.js');
   chess = new Chess(targetFen);
@@ -301,6 +314,9 @@ async function resetBoard() {
     <button on:click={loadRepertoire} class="btn btn-secondary">Load Repertoire</button>
     <button on:click={resetBoard} class="btn btn-warning">Reset Board</button>
     <button on:click={fetchLichessOpening} class="btn btn-info">Show Lichess Data</button>
+    <button on:click={toggleRepertoireColor} class="btn btn-repertoire">
+      {repertoireColor === 'white' ? 'White' : 'Black'} Repertoire
+    </button>
   </div>
 
   <div class="main-content">
@@ -310,6 +326,7 @@ async function resetBoard() {
         <p><strong>Current FEN:</strong> {fen}</p>
         <p><strong>Moves played:</strong> {currentPosition.moves.length}</p>
         <p><strong>Current Orientation:</strong> {boardOrientation === 'white' ? 'White' : 'Black'}</p>
+        <p><strong>Repertoire Color:</strong> {repertoireColor === 'white' ? 'White' : 'Black'}</p>
         {#if selectedSquare}
           <p><strong>Selected:</strong> {selectedSquare}</p>
         {/if}
@@ -321,6 +338,7 @@ async function resetBoard() {
             <li>Click any square to deselect</li>
             <li>Press Escape to clear selection</li>
             <li>Press F to flip board</li>
+            <li>Press B to toggle repertoire color</li>
           </ul>
         </div>
       </div>
@@ -412,6 +430,7 @@ async function resetBoard() {
   .btn-info { background-color: #17a2b8; color: white; }
   .btn-small { padding: 4px 8px; font-size: 12px; }
   .btn-orientation { background-color: #28a745; color: white; }
+  .btn-repertoire { background-color: #6f42c1; color: white; }
 
   .main-content {
     display: grid;
