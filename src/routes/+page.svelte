@@ -652,6 +652,24 @@
     
     return true;
   }
+
+  // Add this function to handle navigation from the graph board
+  async function handleNavigateToFen(event) {
+    showRepertoireModal = false;
+    const fen = event.detail.fen;
+    // Set the main board to this FEN
+    await setBoardToFen(fen);
+  }
+
+  async function setBoardToFen(fenString) {
+    const { Chess } = await import('chess.js');
+    chess = new Chess(fenString);
+    fen = chess.fen();
+    selectedSquare = null;
+    legalMoves = getLegalMoves();
+    updateBoard();
+    // Optionally, clear move history or try to match the move tree
+  }
 </script>
 
 <div class="container">
@@ -838,6 +856,7 @@
       onSaveRepertoire={saveRepertoire}
       onClose={closeRepertoireModal}
       on:navigateToMove={(event) => navigateToMove(event.detail.path)}
+      on:navigateToFen={handleNavigateToFen}
     />
   {/if}
 

@@ -3,6 +3,7 @@
   import { Chessground } from 'chessground';
   import 'chessground/assets/chessground.base.css';
   import 'chessground/assets/chessground.brown.css';
+  import { createEventDispatcher } from 'svelte';
 
   export let moveTree = { fen: 'start', moves: [] };
   export let currentFen = 'start';
@@ -14,6 +15,8 @@
 
   let selectedNode = null;
   let positionBoard = null;
+
+  const dispatch = createEventDispatcher();
 
   onMount(() => {
     // Auto-select the current position or starting position
@@ -289,6 +292,10 @@
     dispatchEvent(event);
   }
 
+  function navigateToFen(fen) {
+    dispatch('navigateToFen', { fen });
+  }
+
   // Clean up chessground instance on component destroy
   import { onDestroy } from 'svelte';
   onDestroy(() => {
@@ -366,7 +373,7 @@
               <div class="selected-node-info">
                 {#if selectedNode}
                   <div class="position-board-container">
-                    <div class="position-board" data-fen={selectedNode.fullFen}></div>
+                    <div class="position-board" data-fen={selectedNode.fullFen} on:click={() => navigateToFen(selectedNode.fullFen)} style="cursor:pointer;"></div>
                   </div>
                   {#if selectedNode.moves && selectedNode.moves.length > 0}
                     <div class="selected-moves">
