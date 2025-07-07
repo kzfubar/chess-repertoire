@@ -497,9 +497,13 @@
 
   async function fetchLichessOpening() {
     try {
-      const response = await fetch(`https://explorer.lichess.ovh/lichess?fen=${encodeURIComponent(fen)}`);
+      // Convert 'start' to the actual starting position FEN
+      const fenToSend = fen === 'start' ? 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1' : fen;
+      const response = await fetch(`https://explorer.lichess.ovh/lichess?fen=${encodeURIComponent(fenToSend)}`);
       if (response.ok) {
         openingData = await response.json();
+      } else {
+        console.error('Failed to fetch opening data:', response.status, response.statusText);
       }
     } catch (error) {
       console.error('Failed to fetch opening data:', error);
@@ -887,7 +891,6 @@
     {#if saveStatus}
       <span class="save-status {saveStatus.includes('failed') ? 'error' : 'success'}">{saveStatus}</span>
     {/if}
-    <button on:click={resetBoard} class="btn btn-warning">Reset Board</button>
     <button on:click={fetchLichessOpening} class="btn btn-info">Show Lichess Data</button>
     <button on:click={displayRepertoire} class="btn btn-secondary">Display Repertoire</button>
     <button on:click={toggleRepertoireColor} class="btn btn-repertoire">
@@ -1125,6 +1128,8 @@
     max-width: 1200px;
     margin: 0 auto;
     padding: 20px;
+    background: #FDF5E6;
+    min-height: 100vh;
   }
 
   .controls {
@@ -1170,15 +1175,15 @@
   }
 
   .save-status.success {
-    background-color: #d4edda;
-    color: #155724;
-    border: 1px solid #c3e6cb;
+    background-color: #F5DEB3;
+    color: #8B4513;
+    border: 1px solid #DEB887;
   }
 
   .save-status.error {
-    background-color: #f8d7da;
-    color: #721c24;
-    border: 1px solid #f5c6cb;
+    background-color: #F4A460;
+    color: #8B4513;
+    border: 1px solid #D2691E;
   }
 
   .btn {
@@ -1189,15 +1194,15 @@
     font-size: 14px;
   }
 
-  .btn-primary { background-color: #007bff; color: white; }
-  .btn-secondary { background-color: #6c757d; color: white; }
-  .btn-warning { background-color: #ffc107; color: black; }
-  .btn-info { background-color: #17a2b8; color: white; }
-  .btn-success { background-color: #28a745; color: white; }
-  .btn-danger { background-color: #dc3545; color: white; }
+  .btn-primary { background-color: #8B4513; color: white; }
+  .btn-secondary { background-color: #A0522D; color: white; }
+  .btn-warning { background-color: #D2691E; color: white; }
+  .btn-info { background-color: #CD853F; color: white; }
+  .btn-success { background-color: #8FBC8F; color: white; }
+  .btn-danger { background-color: #B8860B; color: white; }
   .btn-small { padding: 4px 8px; font-size: 12px; }
-  .btn-orientation { background-color: #28a745; color: white; }
-  .btn-repertoire { background-color: #6f42c1; color: white; }
+  .btn-orientation { background-color: #8FBC8F; color: white; }
+  .btn-repertoire { background-color: #8B4513; color: white; }
 
   .main-content-3col {
     display: grid;
@@ -1207,20 +1212,22 @@
     margin-top: 30px;
   }
   .notes-section {
-    background: #f8f9fa;
+    background: #FAEBD7;
     padding: 20px;
     border-radius: 8px;
     min-width: 220px;
     max-width: 320px;
     height: fit-content;
+    border: 1px solid #DEB887;
   }
   .explorer-section {
-    background: #f8f9fa;
+    background: #FAEBD7;
     padding: 20px;
     border-radius: 8px;
     min-width: 260px;
     max-width: 400px;
     height: fit-content;
+    border: 1px solid #DEB887;
   }
   .centered {
     display: flex;
@@ -1247,9 +1254,10 @@
   .move-instructions {
     margin-top: 15px;
     text-align: left;
-    background: #f8f9fa;
+    background: #FAEBD7;
     padding: 10px;
     border-radius: 4px;
+    border: 1px solid #DEB887;
   }
 
   .move-instructions ul {
@@ -1353,8 +1361,8 @@
   }
 
   .opening-explorer {
-    background: white;
-    border: 1px solid #ddd;
+    background: #FAEBD7;
+    border: 1px solid #DEB887;
     border-radius: 4px;
     padding: 8px;
     margin-bottom: 10px;
@@ -1365,7 +1373,7 @@
     justify-content: space-between;
     margin-bottom: 8px;
     padding: 4px;
-    background: #f8f9fa;
+    background: #DEB887;
     border-radius: 4px;
   }
 
@@ -1385,7 +1393,7 @@
   .stat-compact .stat-value {
     font-size: 14px;
     font-weight: bold;
-    color: #007bff;
+    color: #8B4513;
   }
 
   .moves-compact {
@@ -1430,9 +1438,10 @@
   .explorer-placeholder {
     text-align: center;
     padding: 20px;
-    color: #6c757d;
-    background: #f8f9fa;
+    color: #8B4513;
+    background: #FAEBD7;
     border-radius: 4px;
+    border: 1px solid #DEB887;
   }
 
   .move-history {
@@ -1440,10 +1449,11 @@
     flex-wrap: wrap;
     gap: 8px;
     padding: 10px;
-    background: #f8f9fa;
+    background: #FAEBD7;
     border-radius: 4px;
     font-family: monospace;
     align-items: center;
+    border: 1px solid #DEB887;
   }
 
   .move-history-item {
@@ -1642,7 +1652,7 @@
   }
 
   .empty-repertoire {
-    color: #666;
+    color: #8B4513;
     font-style: italic;
     text-align: center;
     padding: 20px;
@@ -1656,9 +1666,9 @@
 
   .graph-svg {
     flex: 1;
-    border: 1px solid #dee2e6;
+    border: 1px solid #DEB887;
     border-radius: 8px;
-    background: #f8f9fa;
+    background: #FAEBD7;
   }
 
   .graph-edge {
@@ -1718,8 +1728,8 @@
 
   .node-details-panel {
     width: 300px;
-    background: white;
-    border: 1px solid #dee2e6;
+    background: #FAEBD7;
+    border: 1px solid #DEB887;
     border-radius: 8px;
     padding: 15px;
     overflow-y: auto;
@@ -1733,11 +1743,11 @@
   .selected-fen {
     font-family: monospace;
     font-size: 12px;
-    color: #6c757d;
+    color: #8B4513;
     word-break: break-all;
     margin-bottom: 15px;
     padding: 8px;
-    background: #f8f9fa;
+    background: #DEB887;
     border-radius: 4px;
   }
 
@@ -1751,8 +1761,8 @@
     align-items: center;
     gap: 8px;
     padding: 8px 12px;
-    background: #f8f9fa;
-    border: 1px solid #dee2e6;
+    background: #FAEBD7;
+    border: 1px solid #DEB887;
     border-radius: 4px;
     cursor: pointer;
     transition: background-color 0.2s;
@@ -1760,7 +1770,7 @@
   }
 
   .graph-move-item:hover {
-    background: #e9ecef;
+    background: #DEB887;
   }
 
   .graph-move-item .move-san {
@@ -1777,13 +1787,13 @@
   }
 
   .graph-move-item.white-move {
-    border-left: 4px solid #fff;
-    background: #f8f9fa;
+    border-left: 4px solid #FAEBD7;
+    background: #FAEBD7;
   }
 
   .graph-move-item.black-move {
-    border-left: 4px solid #222;
-    background: #e9ecef;
+    border-left: 4px solid #8B4513;
+    background: #DEB887;
   }
 
   .graph-move-item.white-move .move-san {
@@ -1858,18 +1868,19 @@
   }
 
   .move-history-item {
-    background: #e9ecef;
-    border: 1px solid #dee2e6;
+    background: #DEB887;
+    border: 1px solid #8B4513;
     border-radius: 3px;
     padding: 2px 6px;
-    color: #6c757d;
+    color: #8B4513;
     cursor: pointer;
     transition: background-color 0.2s, transform 0.1s;
     display: inline-block;
   }
 
   .move-history-item:hover {
-    background: #dee2e6;
+    background: #D2691E;
+    color: white;
     transform: scale(1.05);
   }
 
@@ -1881,21 +1892,21 @@
   }
 
   .move-history-item.in-repertoire {
-    background: #d4edda;
-    border: 1px solid #c3e6cb;
-    color: #155724;
+    background: #8FBC8F;
+    border: 1px solid #556B2F;
+    color: #2F4F2F;
   }
 
   .move-history-item.current-move {
-    background: #6c757d;
-    border: 1px solid #5a6268;
+    background: #8B4513;
+    border: 1px solid #654321;
     color: white;
     font-weight: bold;
   }
 
   .move-history-item.in-repertoire.current-move {
-    background: #1e7e34;
-    border: 1px solid #155724;
+    background: #556B2F;
+    border: 1px solid #2F4F2F;
     color: white;
   }
 
