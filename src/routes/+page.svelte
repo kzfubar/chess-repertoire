@@ -4,6 +4,8 @@
   import 'chessground/assets/chessground.base.css';
   import 'chessground/assets/chessground.brown.css';
   
+  import RepertoireGraph from './RepertoireGraph.svelte';
+  
   let board = null;
   let chess = null;
   let fen = 'start';
@@ -37,7 +39,8 @@
   let showRepertoireModal = false;
   let saveStatus = '';
   let isLoading = false;
-  let selectedNode = null;
+  let showDropdown = false;
+
   
   onMount(async () => {
     const { Chess } = await import('chess.js');
@@ -45,9 +48,11 @@
     await loadRepertoires();
     initializeBoard();
     document.addEventListener('keydown', handleKeydown);
+    document.addEventListener('click', handleClickOutside);
     
     return () => {
       document.removeEventListener('keydown', handleKeydown);
+      document.removeEventListener('click', handleClickOutside);
       if (board) {
         board.destroy();
       }
@@ -165,12 +170,22 @@
     }
   }
   
+  function handleClickOutside(event) {
+    const dropdown = event.target.closest('.custom-dropdown');
+    if (!dropdown && showDropdown) {
+      showDropdown = false;
+    }
+  }
+
   function handleKeydown(e) {
     switch (e.key) {
       case 'Escape':
         if (selectedSquare) {
           selectedSquare = null;
           board.set({ movable: { dests: getLegalMoves() } });
+        }
+        if (showDropdown) {
+          showDropdown = false;
         }
         break;
       case 'f': case 'F':
@@ -303,6 +318,22 @@
   }
 
   // Add missing function definitions
+  async function selectRepertoire(repertoireId) {
+    selectedRepertoireId = repertoireId;
+    showDropdown = false;
+    await handleRepertoireSelect();
+  }
+
+  async function handleRepertoireSelect() {
+    if (selectedRepertoireId === 'create-new') {
+      createNewRepertoire();
+      // Reset the dropdown to show the newly created repertoire
+      selectedRepertoireId = repertoires[repertoires.length - 1].id;
+    } else {
+      await onRepertoireChange();
+    }
+  }
+
   async function onRepertoireChange() {
     if (!selectedRepertoireId) {
       // No repertoire selected, reset to initial state
@@ -512,36 +543,13 @@
 
   function displayRepertoire() {
     showRepertoireModal = true;
-    
-    // Auto-select the current position or starting position
-    if (selectedRepertoireId && moveTree) {
-      const currentFen = fen === 'start' ? 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1' : fen;
-      const normalizedCurrentFen = currentFen.split(' ').slice(0, 4).join(' ');
-      
-      // Find the current position in the graph
-      const graph = buildPositionGraph();
-      const currentNode = graph.nodes.find(node => node.fen === normalizedCurrentFen);
-      
-      if (currentNode) {
-        selectedNode = currentNode;
-      } else {
-        // If current position not found, select the root node
-        const rootNode = graph.nodes.find(node => node.isRoot);
-        if (rootNode) {
-          selectedNode = rootNode;
-        }
-      }
-      
-      // Update the position board after selecting the node
-      setTimeout(() => updatePositionBoard(), 100);
-    }
   }
 
   function closeRepertoireModal() {
     showRepertoireModal = false;
   }
 
-  function makeMove(san) {
+    function makeMove(san) {
     if (!chess) return;
     const move = chess.move(san);
     if (move) {
@@ -581,262 +589,6 @@
     };
   }
 
-  function buildPositionGraph() {
-    const nodes = new Map(); // fen -> node
-    const edges = []; // array of edges
-    
-    // Helper function to normalize FEN (remove last two numbers)
-    function normalizeFen(fen) {
-      const parts = fen.split(' ');
-      return parts.slice(0, 4).join(' '); // Remove move counter and halfmove clock
-    }
-    
-    // Helper function to determine whose turn it is from FEN
-    function getTurnFromFen(fen) {
-      const parts = fen.split(' ');
-      return parts[1]; // 'w' for white, 'b' for black
-    }
-    
-    // Add root node
-    const rootFen = normalizeFen(moveTree.fen);
-    nodes.set(rootFen, {
-      id: rootFen,
-      fen: rootFen,
-      fullFen: moveTree.fen,
-      isRoot: true,
-      isCurrent: false,
-      moves: [],
-      turn: getTurnFromFen(moveTree.fen)
-    });
-    
-    // Recursive function to build graph
-    function addNodeToGraph(node, parentFen = null, path = []) {
-      if (!node.moves) return;
-      
-      node.moves.forEach((move, index) => {
-        const currentPath = [...path, index];
-        const moveFen = normalizeFen(move.fen);
-        
-        // Create or get the target node
-        if (!nodes.has(moveFen)) {
-          nodes.set(moveFen, {
-            id: moveFen,
-            fen: moveFen,
-            fullFen: move.fen,
-            isRoot: false,
-            isCurrent: false,
-            moves: [],
-            turn: getTurnFromFen(move.fen)
-          });
-        }
-        
-        const targetNode = nodes.get(moveFen);
-        
-        // Add edge
-        edges.push({
-          from: parentFen || rootFen,
-          to: moveFen,
-          move: move,
-          path: currentPath
-        });
-        
-        // Recursively process child moves
-        addNodeToGraph(move, moveFen, currentPath);
-      });
-    }
-    
-    // Build the graph starting from root
-    addNodeToGraph(moveTree);
-    
-    // Now populate each node's moves array with moves that follow FROM that position
-    const nodeArray = Array.from(nodes.values());
-    nodeArray.forEach(node => {
-      // Find all edges that start from this node
-      const outgoingEdges = edges.filter(edge => edge.from === node.fen);
-      node.moves = outgoingEdges.map(edge => ({
-        ...edge.move,
-        path: edge.path,
-        toFen: edge.to
-      }));
-    });
-    
-    // Mark current position
-    const currentFen = normalizeFen(fen);
-    if (nodes.has(currentFen)) {
-      nodes.get(currentFen).isCurrent = true;
-    }
-    
-    // Mark selected node if different from current
-    if (selectedNode && selectedNode.fen !== currentFen) {
-      const selectedFen = normalizeFen(selectedNode.fen);
-      if (nodes.has(selectedFen)) {
-        nodes.get(selectedFen).isSelected = true;
-      }
-    }
-    
-    // Calculate node positions using a simple layout algorithm
-    const positions = calculateNodePositions(nodeArray, edges);
-    
-    // Add positions to nodes
-    nodeArray.forEach((node, index) => {
-      node.x = positions[index].x;
-      node.y = positions[index].y;
-    });
-    
-    return {
-      nodes: nodeArray,
-      edges: edges
-    };
-  }
-
-  function calculateNodePositions(nodes, edges) {
-    const positions = [];
-    const width = 800;
-    const height = 500;
-    const nodeRadius = 25;
-    const levelHeight = 100;
-    const nodeSpacing = 150;
-    
-    // Build adjacency list
-    const adjacency = new Map();
-    const children = new Map();
-    
-    nodes.forEach(node => {
-      adjacency.set(node.fen, []);
-      children.set(node.fen, []);
-    });
-    
-    edges.forEach(edge => {
-      adjacency.get(edge.from).push(edge.to);
-      children.get(edge.from).push(edge.to);
-    });
-    
-    // Find root
-    const root = nodes.find(node => node.isRoot);
-    if (!root) return positions;
-    
-    // Calculate subtree sizes and positions recursively
-    const subtreeSizes = new Map();
-    const nodePositions = new Map();
-    
-    function calculateSubtreeSize(nodeFen) {
-      if (subtreeSizes.has(nodeFen)) return subtreeSizes.get(nodeFen);
-      
-      const childNodes = children.get(nodeFen) || [];
-      if (childNodes.length === 0) {
-        subtreeSizes.set(nodeFen, 1);
-        return 1;
-      }
-      
-      let totalSize = 0;
-      childNodes.forEach(childFen => {
-        totalSize += calculateSubtreeSize(childFen);
-      });
-      
-      subtreeSizes.set(nodeFen, Math.max(1, totalSize));
-      return subtreeSizes.get(nodeFen);
-    }
-    
-    function positionNode(nodeFen, x, y, availableWidth) {
-      const node = nodes.find(n => n.fen === nodeFen);
-      if (!node) return;
-      
-      nodePositions.set(nodeFen, { x, y });
-      
-      const childNodes = children.get(nodeFen) || [];
-      if (childNodes.length === 0) return;
-      
-      const totalChildSize = childNodes.reduce((sum, child) => sum + calculateSubtreeSize(child), 0);
-      let currentX = x - (availableWidth / 2);
-      
-      childNodes.forEach(childFen => {
-        const childSize = calculateSubtreeSize(childFen);
-        const childWidth = (childSize / totalChildSize) * availableWidth;
-        const childX = currentX + (childWidth / 2);
-        
-        positionNode(childFen, childX, y + levelHeight, childWidth);
-        currentX += childWidth;
-      });
-    }
-    
-    // Calculate all subtree sizes first
-    calculateSubtreeSize(root.fen);
-    
-    // Position the tree starting from root
-    positionNode(root.fen, width / 2, 50, width - 100);
-    
-    // Convert to array format
-    nodes.forEach(node => {
-      const pos = nodePositions.get(node.fen);
-      if (pos) {
-        positions.push(pos);
-      } else {
-        // Fallback for nodes not in the tree
-        positions.push({ x: 100, y: 100 });
-      }
-    });
-    
-    return positions;
-  }
-
-  function selectNode(node) {
-    selectedNode = node;
-    updatePositionBoard();
-  }
-
-  function updatePositionBoard() {
-    if (!selectedNode) return;
-    
-    // Wait for the DOM to update
-    setTimeout(() => {
-      const boardElement = document.querySelector('.position-board');
-      if (boardElement) {
-        // Clear existing board
-        boardElement.innerHTML = '';
-        
-        // Create a new chessground instance for the position
-        const positionBoard = Chessground(boardElement, {
-          fen: selectedNode.fullFen,
-          orientation: 'white',
-          movable: { free: false },
-          drawable: { enabled: false },
-          coordinates: true,
-          viewOnly: true
-        });
-      }
-    }, 10);
-  }
-
-  function renderMoveTree(node, depth = 0, path = []) {
-    const result = [];
-    if (node.moves && node.moves.length > 0) {
-      node.moves.forEach((move, index) => {
-        const currentPath = [...path, index];
-        result.push({
-          move,
-          depth,
-          index,
-          path: currentPath,
-          children: renderMoveTree(move, depth + 1, currentPath)
-        });
-      });
-    }
-    return result;
-  }
-
-  function deleteVariation(path) {
-    // Navigate to the parent node
-    let parent = moveTree;
-    for (let i = 0; i < path.length - 1; i++) {
-      parent = parent.moves[path[i]];
-    }
-    
-    // Remove the move at the specified path
-    if (parent.moves && parent.moves.length > path[path.length - 1]) {
-      parent.moves.splice(path[path.length - 1], 1);
-    }
-  }
-
   async function navigateToMove(path) {
     // Navigate to the specified move in the tree
     currentPath = [...path];
@@ -868,17 +620,6 @@
     fen = chess.fen();
     selectedSquare = null;
     updateBoard();
-    
-    // Update the selected node in the graph to show the new position
-    const currentFen = fen === 'start' ? 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1' : fen;
-    const normalizedCurrentFen = currentFen.split(' ').slice(0, 4).join(' ');
-    
-    const graph = buildPositionGraph();
-    const newNode = graph.nodes.find(node => node.fen === normalizedCurrentFen);
-    if (newNode) {
-      selectedNode = newNode;
-      updatePositionBoard();
-    }
   }
 
   // Computed property for current position
@@ -920,22 +661,43 @@
     <div class="repertoire-selector">
       <label for="repertoire-select">Select Repertoire:</label>
       <div class="repertoire-controls">
-        <select 
-          id="repertoire-select"
-          bind:value={selectedRepertoireId} 
-          on:change={onRepertoireChange}
-          class="repertoire-dropdown"
-        >
-          {#if repertoires.length === 0}
-            <option value={null}>No repertoires available</option>
-          {:else}
-            {#each repertoires as repertoire}
-              <option value={repertoire.id}>
-                {repertoire.name} ({repertoire.color})
-              </option>
-            {/each}
+        <div class="custom-dropdown">
+          <div class="dropdown-header {selectedRepertoireId ? 'has-selection' : ''}" on:click={() => showDropdown = !showDropdown}>
+            {#if selectedRepertoireId === 'create-new'}
+              <span class="dropdown-text create-new">+ Create New Repertoire</span>
+            {:else if selectedRepertoireId}
+              {@const selectedRepertoire = repertoires.find(r => r.id === selectedRepertoireId)}
+              {#if selectedRepertoire}
+                <span class="dropdown-text repertoire-{selectedRepertoire.color}">{selectedRepertoire.name}</span>
+              {/if}
+            {:else}
+              <span class="dropdown-text">Select a repertoire</span>
+            {/if}
+            <span class="dropdown-arrow">▼</span>
+          </div>
+          {#if showDropdown}
+            <div class="dropdown-options">
+              {#if repertoires.length === 0}
+                <div class="dropdown-option disabled">No repertoires available</div>
+              {:else}
+                {#each repertoires as repertoire}
+                  <div 
+                    class="dropdown-option repertoire-{repertoire.color}"
+                    on:click={() => selectRepertoire(repertoire.id)}
+                  >
+                    {repertoire.name}
+                  </div>
+                {/each}
+              {/if}
+              <div 
+                class="dropdown-option create-new"
+                on:click={() => selectRepertoire('create-new')}
+              >
+                + Create New Repertoire
+              </div>
+            </div>
           {/if}
-        </select>
+        </div>
         {#if repertoires.length > 0 && selectedRepertoireId}
           <button 
             on:click={() => deleteRepertoire(selectedRepertoireId)}
@@ -947,7 +709,6 @@
         {/if}
       </div>
     </div>
-    <button on:click={createNewRepertoire} class="btn btn-success">Create New Repertoire</button>
     <button on:click={saveRepertoire} class="btn btn-primary" disabled={isLoading}>
       {isLoading ? 'Saving...' : 'Save Repertoire'}
     </button>
@@ -1068,125 +829,16 @@
   </div>
 
   {#if showRepertoireModal}
-    <div class="modal-overlay" on:click={closeRepertoireModal}>
-      <div class="modal-content" on:click|stopPropagation>
-        <div class="modal-header">
-          <h2>Repertoire: {selectedRepertoireId ? repertoireName : 'No Repertoire Selected'}</h2>
-          <button on:click={closeRepertoireModal} class="close-button">&times;</button>
-        </div>
-        
-        <div class="modal-body">
-          <div class="repertoire-tree">
-            <h3>Position Graph</h3>
-            {#if !selectedRepertoireId}
-              <p class="empty-repertoire">No repertoire selected. Create a new repertoire to get started.</p>
-            {:else if !moveTree.moves || moveTree.moves.length === 0}
-              <p class="empty-repertoire">No moves in this repertoire yet.</p>
-            {:else}
-              {@const graph = buildPositionGraph()}
-              <div class="position-graph-container">
-                <svg class="graph-svg" width="100%" height="600" viewBox="0 0 800 600">
-                  <!-- Edges -->
-                  {#each graph.edges as edge}
-                    {@const fromNode = graph.nodes.find(n => n.fen === edge.from)}
-                    {@const toNode = graph.nodes.find(n => n.fen === edge.to)}
-                    {#if fromNode && toNode}
-                      <line 
-                        x1="{fromNode.x}" y1="{fromNode.y}" 
-                        x2="{toNode.x}" y2="{toNode.y}" 
-                        class="graph-edge"
-                        data-from="{edge.from}" 
-                        data-to="{edge.to}"
-                      />
-                      <!-- Edge label -->
-                      <text 
-                        x="{(fromNode.x + toNode.x) / 2}" 
-                        y="{(fromNode.y + toNode.y) / 2 - 5}" 
-                        class="edge-label"
-                        text-anchor="middle"
-                      >
-                        {edge.move.san}
-                      </text>
-                    {/if}
-                  {/each}
-                  
-                  <!-- Nodes -->
-                  {#each graph.nodes as node, i}
-                    <g class="position-node {node.isRoot ? 'root-node' : ''} {node.isCurrent ? 'current-node' : ''}" 
-                       data-fen="{node.fen}"
-                       transform="translate({node.x}, {node.y})"
-                       on:click={() => selectNode(node)}>
-                      <circle cx="0" cy="0" r="20" class="node-circle" />
-                      <text x="0" y="0" class="node-label" text-anchor="middle" dy="0.35em">
-                        {node.isRoot ? 'S' : i + 1}
-                      </text>
-                      {#if node.isCurrent}
-                        <circle cx="0" cy="0" r="25" class="current-ring" />
-                      {/if}
-                      {#if node.isSelected}
-                        <circle cx="0" cy="0" r="30" class="selected-ring" />
-                      {/if}
-                    </g>
-                  {/each}
-                </svg>
-                
-                <!-- Node details panel -->
-                <div class="node-details-panel">
-                  <h4>Position Details</h4>
-                  <div class="selected-node-info">
-                    {#if selectedNode}
-                      <div class="position-board-container">
-                        <div class="position-board" data-fen={selectedNode.fullFen}></div>
-                      </div>
-                      {#if selectedNode.moves && selectedNode.moves.length > 0}
-                        <div class="selected-moves">
-                          <h5>Moves from this position ({selectedNode.turn === 'w' ? 'White' : 'Black'} to move):</h5>
-                          {#each selectedNode.moves as moveData}
-                            <div class="graph-move-item {selectedNode.turn === 'w' ? 'white-move' : 'black-move'}" on:click={() => navigateToMove(moveData.path)}>
-                              <span class="move-san">{moveData.san}</span>
-                              {#if moveData.notes}
-                                <span class="move-notes">({moveData.notes})</span>
-                              {/if}
-                              <div class="move-actions">
-                                <button 
-                                  class="btn btn-small btn-danger" 
-                                  on:click|stopPropagation={() => deleteVariation(moveData.path)}
-                                  title="Delete this variation"
-                                >
-                                  ×
-                                </button>
-                              </div>
-                            </div>
-                          {/each}
-                        </div>
-                      {:else}
-                        <p>No moves from this position</p>
-                      {/if}
-                    {:else}
-                      <p class="selected-fen">Click a node to see details</p>
-                    {/if}
-                  </div>
-                </div>
-              </div>
-            {/if}
-          </div>
-          
-          <div class="repertoire-notes">
-            <h3>Repertoire Notes</h3>
-            {#if selectedRepertoireId}
-              <textarea bind:value={repertoireNotes} class="notes-textarea" placeholder="Add notes about this repertoire..."></textarea>
-            {:else}
-              <textarea disabled class="notes-textarea" placeholder="Create a repertoire first to add notes..."></textarea>
-            {/if}
-          </div>
-        </div>
-        
-        <div class="modal-footer">
-          <button on:click={saveRepertoire} class="btn btn-primary">Save Repertoire</button>
-          <button on:click={closeRepertoireModal} class="btn btn-secondary">Close</button>
-        </div>
-      </div>
-    </div>
+    <RepertoireGraph 
+      {moveTree}
+      currentFen={fen}
+      {repertoireName}
+      {repertoireNotes}
+      {selectedRepertoireId}
+      onSaveRepertoire={saveRepertoire}
+      onClose={closeRepertoireModal}
+      on:navigateToMove={(event) => navigateToMove(event.detail.path)}
+    />
   {/if}
 
 </div>
@@ -1226,13 +878,115 @@
     align-items: center;
   }
 
-  .repertoire-dropdown {
-    padding: 8px 12px;
+  .custom-dropdown {
+    position: relative;
+    min-width: 200px;
+  }
+
+  .dropdown-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0;
     border: 1px solid #ddd;
     border-radius: 4px;
-    font-size: 14px;
     background: white;
-    min-width: 200px;
+    cursor: pointer;
+    font-size: 14px;
+    min-height: 20px;
+    overflow: hidden;
+  }
+  .dropdown-header.has-selection {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    padding: 0;
+  }
+  .dropdown-text {
+    flex: 1;
+    padding: 0;
+    font-weight: 500;
+    width: 100%;
+    display: block;
+    border-radius: 0;
+  }
+  .dropdown-arrow {
+    margin-left: 8px;
+    font-size: 12px;
+    color: #666;
+  }
+
+  .dropdown-options {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    background: white;
+    border: 1px solid #ddd;
+    border-top: none;
+    border-radius: 0 0 4px 4px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    z-index: 1000;
+    max-height: 200px;
+    overflow-y: auto;
+  }
+
+  .dropdown-option {
+    padding: 0;
+    cursor: pointer;
+    border-bottom: 1px solid #f0f0f0;
+    transition: background-color 0.2s;
+  }
+
+  .dropdown-option:last-child {
+    border-bottom: none;
+  }
+
+  .dropdown-option:hover {
+    background-color: #f8f9fa;
+  }
+
+  .dropdown-option.disabled {
+    color: #999;
+    cursor: not-allowed;
+  }
+
+  .dropdown-option.repertoire-white {
+    background: linear-gradient(90deg, #f0f0f0 0%, #ffffff 100%);
+    color: #333;
+    padding: 8px 12px;
+  }
+
+  .dropdown-option.repertoire-black {
+    background: linear-gradient(90deg, #333333 0%, #555555 100%);
+    color: #ffffff;
+    padding: 8px 12px;
+  }
+
+  .dropdown-option.create-new {
+    background: linear-gradient(90deg, #8FBC8F 0%, #90EE90 100%);
+    color: #2F4F2F;
+    font-weight: bold;
+    padding: 8px 12px;
+  }
+
+  .dropdown-text.repertoire-white {
+    background: linear-gradient(90deg, #f0f0f0 0%, #ffffff 100%);
+    color: #333;
+    padding: 8px 12px;
+  }
+
+  .dropdown-text.repertoire-black {
+    background: linear-gradient(90deg, #333333 0%, #555555 100%);
+    color: #ffffff;
+    padding: 8px 12px;
+  }
+
+  .dropdown-text.create-new {
+    background: linear-gradient(90deg, #8FBC8F 0%, #90EE90 100%);
+    color: #2F4F2F;
+    font-weight: bold;
+    padding: 8px 12px;
   }
 
   .save-status {
@@ -1648,307 +1402,6 @@
     color: #fff;
   }
 
-  .modal-overlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background: rgba(0, 0, 0, 0.6);
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    z-index: 1000;
-  }
-
-  .modal-content {
-    background: white;
-    border-radius: 8px;
-    width: 80%;
-    max-width: 800px;
-    max-height: 90%;
-    display: flex;
-    flex-direction: column;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
-    position: relative;
-  }
-
-  .modal-header {
-    padding: 20px 20px 0 20px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-  }
-
-  .modal-header h2 {
-    margin: 0;
-    color: #333;
-  }
-
-  .close-button {
-    background: #eee;
-    border: none;
-    border-radius: 50%;
-    width: 30px;
-    height: 30px;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    font-size: 20px;
-    cursor: pointer;
-    color: #333;
-    transition: background-color 0.2s;
-  }
-
-  .close-button:hover {
-    background: #ddd;
-  }
-
-  .modal-body {
-    padding: 20px;
-    flex-grow: 1;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-  }
-
-  .repertoire-tree h3 {
-    margin-top: 0;
-    margin-bottom: 15px;
-    color: #333;
-  }
-
-  .empty-repertoire {
-    color: #8B4513;
-    font-style: italic;
-    text-align: center;
-    padding: 20px;
-  }
-
-  .position-graph-container {
-    display: flex;
-    gap: 20px;
-    height: 600px;
-  }
-
-  .graph-svg {
-    flex: 1;
-    border: 1px solid #DEB887;
-    border-radius: 8px;
-    background: #FAEBD7;
-  }
-
-  .graph-edge {
-    stroke: #6c757d;
-    stroke-width: 2;
-    fill: none;
-  }
-
-  .edge-label {
-    font-size: 12px;
-    font-weight: bold;
-    fill: #495057;
-    pointer-events: none;
-  }
-
-  .position-node {
-    cursor: pointer;
-  }
-
-  .node-circle {
-    fill: #e9ecef;
-    stroke: #6c757d;
-    stroke-width: 2;
-  }
-
-  .position-node.root-node .node-circle {
-    fill: #d4edda;
-    stroke: #28a745;
-  }
-
-  .position-node.current-node .node-circle {
-    fill: #e3f2fd;
-    stroke: #007bff;
-  }
-
-  .position-node.selected-node .node-circle {
-    fill: #FFE4B5;
-    stroke: #D2691E;
-  }
-
-  .current-ring {
-    fill: none;
-    stroke: #007bff;
-    stroke-width: 3;
-    stroke-dasharray: 5,5;
-  }
-
-  .selected-ring {
-    fill: none;
-    stroke: #D2691E;
-    stroke-width: 3;
-    stroke-dasharray: 3,3;
-  }
-
-  .node-label {
-    font-size: 14px;
-    font-weight: bold;
-    fill: #495057;
-    pointer-events: none;
-  }
-
-  .position-node.root-node .node-label {
-    fill: #155724;
-  }
-
-  .position-node.current-node .node-label {
-    fill: #007bff;
-  }
-
-  .node-details-panel {
-    width: 300px;
-    background: #FAEBD7;
-    border: 1px solid #DEB887;
-    border-radius: 8px;
-    padding: 15px;
-    overflow-y: auto;
-  }
-
-  .node-details-panel h4 {
-    margin: 0 0 15px 0;
-    color: #333;
-  }
-
-  .position-board-container {
-    margin-bottom: 15px;
-    display: flex;
-    justify-content: center;
-  }
-
-  .position-board {
-    width: 200px;
-    height: 200px;
-    border: 2px solid #8B4513;
-    border-radius: 4px;
-  }
-
-  .selected-moves h5 {
-    margin: 0 0 10px 0;
-    color: #495057;
-  }
-
-  .graph-move-item {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 12px;
-    background: #FAEBD7;
-    border: 1px solid #DEB887;
-    border-radius: 4px;
-    cursor: pointer;
-    transition: background-color 0.2s;
-    margin-bottom: 6px;
-  }
-
-  .graph-move-item:hover {
-    background: #DEB887;
-  }
-
-  .graph-move-item .move-san {
-    font-family: monospace;
-    font-size: 14px;
-    font-weight: bold;
-    color: #333;
-  }
-
-  .graph-move-item .move-notes {
-    font-size: 12px;
-    color: #666;
-    font-style: italic;
-  }
-
-  .graph-move-item.white-move {
-    border-left: 4px solid #FAEBD7;
-    background: #FAEBD7;
-  }
-
-  .graph-move-item.black-move {
-    border-left: 4px solid #8B4513;
-    background: #DEB887;
-  }
-
-  .graph-move-item.white-move .move-san {
-    color: #333;
-  }
-
-  .graph-move-item.black-move .move-san {
-    color: #222;
-  }
-
-  .move-tree-container {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .move-tree-item {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .move-item {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 10px;
-    background: #f8f9fa;
-    border: 1px solid #e9ecef;
-    border-radius: 4px;
-    cursor: pointer;
-    transition: background-color 0.2s;
-  }
-
-  .move-item:hover {
-    background: #e9ecef;
-  }
-
-  .move-item .move-number {
-    font-weight: bold;
-    color: #495057;
-    min-width: 30px;
-  }
-
-  .move-item .move-san {
-    font-family: monospace;
-    font-size: 16px;
-    font-weight: bold;
-    color: #333;
-  }
-
-  .move-item .move-notes {
-    font-size: 12px;
-    color: #666;
-    font-style: italic;
-  }
-
-  .move-item.variation {
-    background: #f0f8ff; /* A light blue background for variations */
-    border: 1px solid #cce5ff;
-    margin-left: 20px; /* Indent variations */
-  }
-
-  .move-item.selected {
-    border-color: #007bff;
-    background: #e3f2fd;
-    box-shadow: 0 0 0 2px rgba(0, 123, 255, 0.25);
-  }
-
-  .move-item.selected.variation {
-    background: #e3f2fd;
-    border-color: #007bff;
-  }
-
   .move-history-item {
     background: #DEB887;
     border: 1px solid #8B4513;
@@ -1964,13 +1417,6 @@
     background: #D2691E;
     color: white;
     transform: scale(1.05);
-  }
-
-  .move-number {
-    font-weight: bold;
-    color: #495057;
-    cursor: default;
-    display: inline-block;
   }
 
   .move-history-item.in-repertoire {
@@ -1992,41 +1438,6 @@
     color: white;
   }
 
-  .move-actions {
-    margin-left: auto;
-    display: flex;
-    gap: 4px;
-  }
-
-  .move-item .btn-danger {
-    padding: 2px 6px;
-    font-size: 10px;
-    border-radius: 3px;
-    min-width: 20px;
-    height: 20px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .move-item .btn-danger:hover {
-    background-color: #c82333;
-  }
-
-  .repertoire-notes h3 {
-    margin-top: 0;
-    margin-bottom: 10px;
-    color: #333;
-  }
-
-  .modal-footer {
-    padding: 20px;
-    display: flex;
-    gap: 10px;
-    justify-content: flex-end;
-    border-top: 1px solid #eee;
-  }
-
   @media (max-width: 768px) {
     .main-content-3col {
       grid-template-columns: 1fr;
@@ -2039,10 +1450,6 @@
     .chess-board {
       width: 300px;
       height: 300px;
-    }
-    .modal-content {
-      width: 90%;
-      padding: 15px;
     }
   }
 </style>
