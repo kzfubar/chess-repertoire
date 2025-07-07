@@ -1,690 +1,401 @@
 <script>
-import { onMount } from 'svelte';
-import { Chessground } from 'chessground';
-import 'chessground/assets/chessground.base.css';
-import 'chessground/assets/chessground.brown.css';
-
-let board = null;
-let chess = null;
-let fen = 'start';
-let currentPosition = { fen: 'start', moves: [] };
-let openingData = null;
-let boardElement;
-let selectedMoveIndex = -1;
-let showVariations = false;
-let repertoireName = 'My Repertoire';
-let repertoireNotes = '';
-let selectedSquare = null;
-let legalMoves = new Map();
-let boardOrientation = 'white'; // 'white' or 'black'
-let repertoireColor = 'white'; // 'white' or 'black' - which side we're building repertoire for
-let hoveredMove = null; // Track hovered move for arrows
-
-// Enhanced move tree structure
-let moveTree = {
-  id: 'root',
-  fen: 'start',
-  moves: [],
-  notes: '',
-  variations: []
-};
-
-// Full move history system
-let fullMoveHistory = [];
-let currentHistoryIndex = -1; // -1 means at the starting position
-let currentVariationPath = []; // Array of move indices and variation indices to track current path
-
-// Current position in the tree
-let currentNode = moveTree;
-let currentPath = []; // Array of indices to track current position in tree
-
-// Repertoire management
-let repertoires = [
-  { id: 'white-default', name: 'White Repertoire', color: 'white', notes: '', moveTree: { fen: 'start', moves: [] }, fullHistory: [], currentHistoryIndex: -1, currentVariationPath: [] },
-  { id: 'black-default', name: 'Black Repertoire', color: 'black', notes: '', moveTree: { fen: 'start', moves: [] }, fullHistory: [], currentHistoryIndex: -1, currentVariationPath: [] }
-];
-let selectedRepertoireId = 'white-default';
-let showRepertoireModal = false;
-
-onMount(async () => {
-  const { Chess } = await import('chess.js');
-  chess = new Chess();
-
-  // Load saved repertoires from localStorage
-  loadRepertoires();
-
-  board = Chessground(boardElement, {
+  import { onMount } from 'svelte';
+  import { Chessground } from 'chessground';
+  import 'chessground/assets/chessground.base.css';
+  import 'chessground/assets/chessground.brown.css';
+  
+  let board = null;
+  let chess = null;
+  let fen = 'start';
+  let boardElement;
+  let selectedSquare = null;
+  let legalMoves = new Map();
+  let boardOrientation = 'white';
+  
+  let repertoireColor = 'white';
+  let repertoireName = 'My Repertoire';
+  let repertoireNotes = '';
+  let hoveredMove = null;
+  let openingData = null;
+  
+  let moveTree = {
+    id: 'root',
     fen: 'start',
-    movable: {
-      free: false,
-      color: 'both',
-      dests: getLegalMoves()
-    },
-    orientation: boardOrientation, // Pass orientation
-    drawable: {
-      enabled: true,
-      visible: true,
-      defaultSnapToValidMove: true,
-      eraseOnClick: false,
-      shapes: []
-    },
-    events: {
-      move: (orig, dest, piece) => {
-        // Handle pawn promotion
-        let promotion = 'q'; // Default to queen
-        if (piece === 'p' && (dest[1] === '8' || dest[1] === '1')) {
-          // Pawn reaching the last rank - promote to queen
-          promotion = 'q';
-        }
-        
-        const move = chess.move({ from: orig, to: dest, promotion });
-        if (move) {
-          fen = chess.fen();
-          addMoveToTree(orig, dest, move.san);
-          selectedSquare = null;
-          legalMoves = getLegalMoves();
-          updateBoard();
-          fetchLichessOpening(); // Update opening explorer after move
-        }
-      },
-      select: (key) => {
-        handleSquareSelect(key);
+    moves: [],
+    notes: '',
+    variations: []
+  };
+  
+  let fullMoveHistory = [];
+  let currentHistoryIndex = -1;
+  let currentPath = [];
+  let currentNode = moveTree;
+  
+  let repertoires = [
+    { id: 'white-default', name: 'White Repertoire', color: 'white', notes: '', moveTree: { fen: 'start', moves: [] }, fullHistory: [], currentHistoryIndex: -1, currentPath: [] },
+    { id: 'black-default', name: 'Black Repertoire', color: 'black', notes: '', moveTree: { fen: 'start', moves: [] }, fullHistory: [], currentHistoryIndex: -1, currentPath: [] }
+  ];
+  
+  let selectedRepertoireId = 'white-default';
+  let showRepertoireModal = false;
+  
+  onMount(async () => {
+    const { Chess } = await import('chess.js');
+    chess = new Chess();
+    loadRepertoires();
+    initializeBoard();
+    document.addEventListener('keydown', handleKeydown);
+    
+    return () => {
+      document.removeEventListener('keydown', handleKeydown);
+      if (board) {
+        board.destroy();
       }
-    }
+    };
   });
   
-  // Initialize legal moves
-  legalMoves = getLegalMoves();
+  function initializeBoard() {
+    if (board) {
+      board.destroy();
+      board = null;
+    }
+    boardElement.innerHTML = '';
   
-  // Add keyboard event listener for Escape key and flip board
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && selectedSquare) {
-      selectedSquare = null;
-      board.set({ movable: { dests: getLegalMoves() } });
-    }
-    if (e.key === 'f' || e.key === 'F') {
-      toggleBoardOrientation();
-    }
-    if (e.key === 'b' || e.key === 'B') {
-      toggleRepertoireColor();
-    }
-    // Arrow key navigation
-    if (e.key === 'ArrowLeft') {
-      goBackOneMove();
-    }
-    if (e.key === 'ArrowRight') {
-      goForwardOneMove();
-    }
-    // Jump to beginning/end
-    if (e.key === 'Home') {
-      goToStart();
-    }
-    if (e.key === 'End') {
-      goToEnd();
-    }
-  });
-});
-
-function getLegalMoves() {
-  if (!chess) return new Map();
-  
-  const moves = chess.moves({ verbose: true });
-  const legalMovesMap = new Map();
-  
-  moves.forEach(move => {
-    if (!legalMovesMap.has(move.from)) {
-      legalMovesMap.set(move.from, []);
-    }
-    legalMovesMap.get(move.from).push(move.to);
-  });
-  
-  return legalMovesMap;
-}
-
-function handleSquareSelect(key) {
-  if (!key) {
-    selectedSquare = null;
-    board.set({ movable: { dests: getLegalMoves() } });
-    return;
+    board = Chessground(boardElement, {
+      fen,
+      orientation: boardOrientation,
+      movable: {
+        free: false,
+        color: 'both',
+        dests: getLegalMoves()
+      },
+      drawable: {
+        enabled: true,
+        visible: true,
+        defaultSnapToValidMove: true,
+        eraseOnClick: false,
+        shapes: []
+      },
+      events: {
+        move: handleBoardMove,
+        select: handleSquareSelect
+      }
+    });
+    legalMoves = getLegalMoves();
+    board.redrawAll();
   }
   
-  // If no square is selected, select this square if it has a piece and legal moves
-  if (!selectedSquare) {
-    const piece = chess.get(key);
-    if (piece && legalMoves.has(key)) {
-      selectedSquare = key;
-      // Highlight only legal destinations for this piece
-      const dests = new Map();
-      dests.set(key, legalMoves.get(key));
-      board.set({ movable: { dests } });
+  function handleBoardMove(orig, dest, piece) {
+    const move = chess.move({ from: orig, to: dest, promotion: 'q' });
+    if (move) {
+      fen = chess.fen();
+      addMoveToTree(orig, dest, move.san);
+      selectedSquare = null;
+      legalMoves = getLegalMoves();
+      updateBoard();
     }
-  } else {
-    // If a square is already selected, try to make a move
-    if (legalMoves.has(selectedSquare) && legalMoves.get(selectedSquare).includes(key)) {
-      // This is a valid move, let Chessground handle it
-      board.move(selectedSquare, key);
-    } else {
-      // Invalid move or selecting a different piece
-      const piece = chess.get(key);
+  }
+  
+  function getLegalMoves() {
+    if (!chess) return new Map();
+    const moves = chess.moves({ verbose: true });
+    const map = new Map();
+    for (const move of moves) {
+      if (!map.has(move.from)) map.set(move.from, []);
+      map.get(move.from).push(move.to);
+    }
+    return map;
+  }
+  
+  function handleSquareSelect(key) {
+    if (!key) {
+      selectedSquare = null;
+      board.set({ movable: { dests: getLegalMoves() } });
+      return;
+    }
+    const piece = chess.get(key);
+    if (!selectedSquare) {
       if (piece && legalMoves.has(key)) {
         selectedSquare = key;
         const dests = new Map();
         dests.set(key, legalMoves.get(key));
         board.set({ movable: { dests } });
+      }
+    } else {
+      if (legalMoves.has(selectedSquare) && legalMoves.get(selectedSquare).includes(key)) {
+        board.move(selectedSquare, key);
+      } else if (piece && legalMoves.has(key)) {
+        selectedSquare = key;
+        const dests = new Map();
+        dests.set(key, legalMoves.get(key));
+        board.set({ movable: { dests } });
       } else {
-        // Clicked on empty square or invalid piece - clear selection
         selectedSquare = null;
         board.set({ movable: { dests: getLegalMoves() } });
       }
     }
   }
-}
-
-function addMoveToTree(from, to, san) {
-  const newMove = {
-    id: Date.now().toString(),
-    from,
-    to,
-    san,
-    fen,
-    notes: '',
-    moves: [], // Ensure every move node has a moves array
-    variations: []
-  };
   
-  // Ensure currentNode has a moves array
-  if (!currentNode.moves) {
-    currentNode.moves = [];
-  }
+  function addMoveToTree(from, to, san) {
+    const newMove = {
+      id: Date.now().toString(), from, to, san, fen, notes: '', moves: [], variations: []
+    };
+    if (!currentNode.moves) currentNode.moves = [];
+    currentNode.moves.push(newMove);
+    currentPath.push(currentNode.moves.length - 1);
+    currentNode = newMove;
   
-  // Add move to current node in the tree
-  currentNode.moves.push(newMove);
-  
-  // Update current position to point to this new move
-  currentPath.push(currentNode.moves.length - 1);
-  currentNode = newMove;
-  
-  // Also update the linear currentPosition for backward compatibility
-  currentPosition.moves.push(newMove);
-  currentPosition = currentPosition; // trigger reactivity
-  
-  // Add to full history
-  const historyEntry = {
-    move: newMove,
-    variationPath: [...currentVariationPath],
-    treePath: [...currentPath],
-    timestamp: Date.now()
-  };
-  
-  // If we're not at the end of history, truncate it
-  if (currentHistoryIndex < fullMoveHistory.length - 1) {
     fullMoveHistory = fullMoveHistory.slice(0, currentHistoryIndex + 1);
+    fullMoveHistory.push({ move: newMove, treePath: [...currentPath], timestamp: Date.now() });
+    currentHistoryIndex = fullMoveHistory.length - 1;
   }
   
-  fullMoveHistory.push(historyEntry);
-  currentHistoryIndex = fullMoveHistory.length - 1;
-}
-
-async function updateBoard() {
-  if (board) {
-    legalMoves = getLegalMoves();
-    board.set({ 
-      fen,
-      movable: { 
-        dests: selectedSquare ? new Map([[selectedSquare, legalMoves.get(selectedSquare) || []]]) : legalMoves
-      }
-    });
-    // Always update opening explorer when board state changes
-    fetchLichessOpening();
-  }
-}
-
-async function goBackOneMove() {
-  if (currentHistoryIndex <= 0) return; // Can't go back from starting position
-  
-  currentHistoryIndex--;
-  await navigateToHistoryPosition();
-}
-
-async function goForwardOneMove() {
-  if (currentHistoryIndex >= fullMoveHistory.length - 1) return; // Already at the end
-  
-  currentHistoryIndex++;
-  await navigateToHistoryPosition();
-}
-
-async function navigateToHistoryPosition() {
-  const { Chess } = await import('chess.js');
-  chess = new Chess();
-  
-  // Clear current position
-  currentPosition = { fen: 'start', moves: [] };
-  
-  // Replay moves up to the current history index
-  for (let i = 0; i <= currentHistoryIndex; i++) {
-    const historyEntry = fullMoveHistory[i];
-    const move = chess.move(historyEntry.move);
-    if (move) {
-      currentPosition.moves.push(historyEntry.move);
+  function updateBoard() {
+    if (board) {
+      legalMoves = getLegalMoves();
+      board.set({ 
+        fen,
+        movable: { dests: selectedSquare ? new Map([[selectedSquare, legalMoves.get(selectedSquare) || []]]) : legalMoves }
+      });
     }
   }
   
-  // Update current variation path
-  if (currentHistoryIndex >= 0) {
-    currentVariationPath = fullMoveHistory[currentHistoryIndex].variationPath;
-  } else {
-    currentVariationPath = [];
-  }
-  
-  // Update FEN and board
-  fen = chess.fen();
-  selectedSquare = null;
-  currentPosition = currentPosition; // trigger reactivity
-  updateBoard();
-}
-
-async function goToStart() {
-  currentHistoryIndex = -1;
-  await navigateToHistoryPosition();
-}
-
-async function goToEnd() {
-  currentHistoryIndex = fullMoveHistory.length - 1;
-  await navigateToHistoryPosition();
-}
-
-function toggleBoardOrientation() {
-  boardOrientation = boardOrientation === 'white' ? 'black' : 'white';
-
-  if (board) {
-    board.destroy();
-    board = null;
-  }
-
-  // Clear board DOM
-  boardElement.innerHTML = '';
-
-  board = Chessground(boardElement, {
-    fen: fen,
-    orientation: boardOrientation,
-    movable: {
-      free: false,
-      color: 'both',
-      dests: getLegalMoves()
-    },
-    drawable: {
-      enabled: true,
-      visible: true,
-      defaultSnapToValidMove: true,
-      eraseOnClick: false,
-      shapes: []
-    },
-    events: {
-      move: (orig, dest, piece) => {
-        let promotion = 'q';
-        if (piece === 'p' && (dest[1] === '8' || dest[1] === '1')) {
-          promotion = 'q';
-        }
-
-        const move = chess.move({ from: orig, to: dest, promotion });
-        if (move) {
-          fen = chess.fen();
-          addMoveToTree(orig, dest, move.san);
+  function handleKeydown(e) {
+    switch (e.key) {
+      case 'Escape':
+        if (selectedSquare) {
           selectedSquare = null;
-          legalMoves = getLegalMoves();
-          updateBoard();
-          fetchLichessOpening(); // Update opening explorer after move
+          board.set({ movable: { dests: getLegalMoves() } });
         }
-      },
-      select: (key) => {
-        handleSquareSelect(key);
-      }
-    }
-  });
-
-  legalMoves = getLegalMoves();
-
-  board.redrawAll();
-}
-
-function toggleRepertoireColor() {
-  repertoireColor = repertoireColor === 'white' ? 'black' : 'white';
-  
-  // Automatically flip board orientation to match repertoire color
-  if (boardOrientation !== repertoireColor) {
-    toggleBoardOrientation();
-  }
-}
-
-async function goToPosition(targetFen) {
-  const { Chess } = await import('chess.js');
-  chess = new Chess(targetFen);
-  fen = targetFen;
-  selectedSquare = null;
-  updateBoard();
-}
-
-async function addVariation(moveIndex) {
-  // Reset to the position before this move
-  const { Chess } = await import('chess.js');
-  const tempChess = new Chess();
-  
-  // Replay moves up to the target position
-  for (let i = 0; i < moveIndex; i++) {
-    tempChess.move(currentPosition.moves[i]);
-  }
-  
-  // Add variation
-  currentPosition.moves[moveIndex].variations.push({
-    id: Date.now().toString(),
-    fen: tempChess.fen(),
-    moves: [],
-    notes: ''
-  });
-  
-  currentPosition = currentPosition;
-}
-
-function addMoveNote(moveIndex, note) {
-  currentPosition.moves[moveIndex].notes = note;
-  currentPosition = currentPosition;
-}
-
-function saveRepertoire() {
-  const selectedRepertoire = repertoires.find(r => r.id === selectedRepertoireId);
-  if (selectedRepertoire) {
-    selectedRepertoire.moveTree = moveTree; // Save the complete tree
-    selectedRepertoire.notes = repertoireNotes;
-    selectedRepertoire.fullHistory = fullMoveHistory;
-    selectedRepertoire.currentHistoryIndex = currentHistoryIndex;
-    selectedRepertoire.currentVariationPath = currentVariationPath;
-    selectedRepertoire.currentPath = currentPath; // Save current tree path
-    saveRepertoires();
-    alert('Repertoire saved!');
-  }
-}
-
-function loadRepertoires() {
-  const saved = localStorage.getItem('chessRepertoires');
-  if (saved) {
-    const savedRepertoires = JSON.parse(saved);
-    repertoires = savedRepertoires;
-  }
-  
-  // Load the selected repertoire
-  loadSelectedRepertoire();
-}
-
-function saveRepertoires() {
-  localStorage.setItem('chessRepertoires', JSON.stringify(repertoires));
-}
-
-async function loadSelectedRepertoire() {
-  const selectedRepertoire = repertoires.find(r => r.id === selectedRepertoireId);
-  if (selectedRepertoire) {
-    repertoireName = selectedRepertoire.name;
-    repertoireNotes = selectedRepertoire.notes;
-    repertoireColor = selectedRepertoire.color;
-    
-    // Load the complete tree structure
-    moveTree = selectedRepertoire.moveTree || { id: 'root', fen: 'start', moves: [], notes: '', variations: [] };
-    currentPath = selectedRepertoire.currentPath || [];
-    
-    // Ensure moveTree has proper structure
-    if (!moveTree.moves) {
-      moveTree.moves = [];
-    }
-    
-    // Navigate to the current position in the tree
-    currentNode = moveTree;
-    for (let i = 0; i < currentPath.length; i++) {
-      const moveIndex = currentPath[i];
-      if (currentNode.moves && currentNode.moves[moveIndex]) {
-        currentNode = currentNode.moves[moveIndex];
-        // Ensure each node has proper structure
-        if (!currentNode.moves) {
-          currentNode.moves = [];
-        }
-      } else {
-        // If path is invalid, reset to root
-        currentPath = [];
-        currentNode = moveTree;
         break;
-      }
+      case 'f': case 'F':
+        toggleBoardOrientation();
+        break;
+      case 'b': case 'B':
+        toggleRepertoireColor();
+        break;
+      case 'ArrowLeft':
+        goBackOneMove();
+        break;
+      case 'ArrowRight':
+        goForwardOneMove();
+        break;
+      case 'Home':
+        goToStart();
+        break;
+      case 'End':
+        goToEnd();
+        break;
     }
-    
-    // Always start with a clean slate - no move history
+  }
+  
+  function toggleBoardOrientation() {
+    boardOrientation = boardOrientation === 'white' ? 'black' : 'white';
+    initializeBoard();
+  }
+  
+  function toggleRepertoireColor() {
+    repertoireColor = repertoireColor === 'white' ? 'black' : 'white';
+    if (boardOrientation !== repertoireColor) toggleBoardOrientation();
+  }
+  
+  async function goBackOneMove() {
+    if (currentHistoryIndex <= 0) return;
+    currentHistoryIndex--;
+    await navigateToHistoryPosition();
+  }
+  
+  async function goForwardOneMove() {
+    if (currentHistoryIndex >= fullMoveHistory.length - 1) return;
+    currentHistoryIndex++;
+    await navigateToHistoryPosition();
+  }
+  
+  async function goToStart() {
+    currentHistoryIndex = -1;
+    await navigateToHistoryPosition();
+  }
+  
+  async function goToEnd() {
+    currentHistoryIndex = fullMoveHistory.length - 1;
+    await navigateToHistoryPosition();
+  }
+  
+  async function navigateToHistoryPosition() {
+    const { Chess } = await import('chess.js');
+    chess = new Chess();
+    for (let i = 0; i <= currentHistoryIndex; i++) {
+      chess.move(fullMoveHistory[i].move);
+    }
+    fen = chess.fen();
+    selectedSquare = null;
+    updateBoard();
+  }
+  
+  function loadRepertoires() {
+    const saved = localStorage.getItem('chessRepertoires');
+    if (saved) repertoires = JSON.parse(saved);
+  }
+
+  // Add missing function definitions
+  async function onRepertoireChange() {
+    const selectedRepertoire = repertoires.find(r => r.id === selectedRepertoireId);
+    if (selectedRepertoire) {
+      repertoireColor = selectedRepertoire.color;
+      repertoireName = selectedRepertoire.name;
+      repertoireNotes = selectedRepertoire.notes;
+      moveTree = selectedRepertoire.moveTree;
+      fullMoveHistory = selectedRepertoire.fullHistory;
+      currentHistoryIndex = selectedRepertoire.currentHistoryIndex;
+      currentPath = selectedRepertoire.currentPath;
+      currentNode = moveTree;
+      
+      // Reset board to starting position
+      const { Chess } = await import('chess.js');
+      chess = new Chess();
+      fen = 'start';
+      selectedSquare = null;
+      initializeBoard();
+    }
+  }
+
+  function createNewRepertoire() {
+    const newId = `repertoire-${Date.now()}`;
+    const newRepertoire = {
+      id: newId,
+      name: `New Repertoire ${repertoires.length + 1}`,
+      color: 'white',
+      notes: '',
+      moveTree: { fen: 'start', moves: [] },
+      fullHistory: [],
+      currentHistoryIndex: -1,
+      currentPath: []
+    };
+    repertoires = [...repertoires, newRepertoire];
+    selectedRepertoireId = newId;
+    onRepertoireChange();
+  }
+
+  function saveRepertoire() {
+    const selectedRepertoire = repertoires.find(r => r.id === selectedRepertoireId);
+    if (selectedRepertoire) {
+      selectedRepertoire.name = repertoireName;
+      selectedRepertoire.color = repertoireColor;
+      selectedRepertoire.notes = repertoireNotes;
+      selectedRepertoire.moveTree = moveTree;
+      selectedRepertoire.fullHistory = fullMoveHistory;
+      selectedRepertoire.currentHistoryIndex = currentHistoryIndex;
+      selectedRepertoire.currentPath = currentPath;
+      
+      localStorage.setItem('chessRepertoires', JSON.stringify(repertoires));
+    }
+  }
+
+  async function resetBoard() {
     const { Chess } = await import('chess.js');
     chess = new Chess();
     fen = 'start';
-    currentPosition = { fen: 'start', moves: [] };
+    selectedSquare = null;
     fullMoveHistory = [];
     currentHistoryIndex = -1;
-    currentVariationPath = [];
-    selectedSquare = null;
-    
-    updateBoard();
+    currentPath = [];
+    currentNode = moveTree;
+    initializeBoard();
   }
-}
 
-function createNewRepertoire() {
-  const name = prompt('Enter repertoire name:');
-  if (!name) return;
-  
-  const color = prompt('Enter color (white/black):').toLowerCase();
-  if (color !== 'white' && color !== 'black') {
-    alert('Color must be "white" or "black"');
-    return;
-  }
-  
-  const newRepertoire = {
-    id: Date.now().toString(),
-    name: name,
-    color: color,
-    notes: '',
-    moveTree: { id: 'root', fen: 'start', moves: [], notes: '', variations: [] },
-    fullHistory: [],
-    currentHistoryIndex: -1,
-    currentVariationPath: [],
-    currentPath: []
-  };
-  
-  // Ensure the moveTree has proper structure
-  if (!newRepertoire.moveTree.moves) {
-    newRepertoire.moveTree.moves = [];
-  }
-  
-  repertoires.push(newRepertoire);
-  selectedRepertoireId = newRepertoire.id;
-  saveRepertoires();
-  loadSelectedRepertoire();
-  
-  alert(`New ${color} repertoire "${name}" created!`);
-}
-
-async function onRepertoireChange() {
-  await loadSelectedRepertoire();
-}
-
-async function fetchLichessOpening() {
-  const fenToQuery = fen === 'start' ? undefined : fen;
-  const url = fenToQuery
-    ? `https://explorer.lichess.ovh/masters?fen=${encodeURIComponent(fenToQuery)}`
-    : 'https://explorer.lichess.ovh/masters?fen=rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR%20w%20KQkq%20-%200%201';
-  const res = await fetch(url);
-  openingData = await res.json();
-}
-
-async function resetBoard() {
-  const { Chess } = await import('chess.js');
-  chess = new Chess();
-  fen = 'start';
-  currentPosition = { fen: 'start', moves: [] };
-  selectedSquare = null;
-  fullMoveHistory = []; // Clear history on reset
-  currentHistoryIndex = -1;
-  currentVariationPath = [];
-  
-  // Reset tree position
-  currentNode = moveTree;
-  currentPath = [];
-  
-  updateBoard();
-}
-
-async function makeMove(san) {
-  const { Chess } = await import('chess.js');
-  const move = chess.move(san);
-  if (move) {
-    fen = chess.fen();
-    addMoveToTree(move.from, move.to, move.san);
-    selectedSquare = null;
-    legalMoves = getLegalMoves();
-    updateBoard();
-    clearMoveArrow(); // Clear any hover arrows when making a move
-    await fetchLichessOpening(); // Update opening explorer after making a move
-  }
-}
-
-function getMovePercents(move) {
-  const total = move.white + move.black + move.draws;
-  const whitePct = total ? Math.round((move.white / total) * 100) : 0;
-  const drawPct = total ? Math.round((move.draws / total) * 100) : 0;
-  const blackPct = total ? 100 - whitePct - drawPct : 0;
-  return { total, whitePct, drawPct, blackPct };
-}
-
-async function showMoveArrow(move) {
-  if (!board || !move) return;
-  
-  // Parse the move to get from and to squares
-  const { Chess } = await import('chess.js');
-  const tempChess = new Chess(fen === 'start' ? undefined : fen);
-  const moveObj = tempChess.move(move.san);
-  
-  if (moveObj) {
-    // Add arrow from origin to destination
-    board.setShapes([{
-      orig: moveObj.from,
-      dest: moveObj.to,
-      brush: 'blue'
-    }]);
-  }
-}
-
-function clearMoveArrow() {
-  if (board) {
-    board.setShapes([]);
-  }
-}
-
-function displayRepertoire() {
-  showRepertoireModal = true;
-}
-
-function closeRepertoireModal() {
-  showRepertoireModal = false;
-}
-
-function goToMoveInRepertoire(moveIndex) {
-  // Navigate to a specific move in the repertoire
-  if (moveIndex < currentPosition.moves.length) {
-    currentHistoryIndex = moveIndex;
-    navigateToHistoryPosition();
-  }
-  closeRepertoireModal();
-}
-
-async function goToPositionInTree(treePath) {
-  // Navigate to a specific position in the tree
-  const { Chess } = await import('chess.js');
-  chess = new Chess();
-  
-  // Clear current position
-  currentPosition = { fen: 'start', moves: [] };
-  
-  // Navigate through the tree path
-  let currentNode = moveTree;
-  for (let i = 0; i < treePath.length; i++) {
-    const moveIndex = treePath[i];
-    if (currentNode.moves && currentNode.moves[moveIndex]) {
-      const move = currentNode.moves[moveIndex];
-      const chessMove = chess.move(move);
-      if (chessMove) {
-        currentPosition.moves.push(move);
+  async function fetchLichessOpening() {
+    try {
+      const response = await fetch(`https://explorer.lichess.ovh/lichess?fen=${encodeURIComponent(fen)}`);
+      if (response.ok) {
+        openingData = await response.json();
       }
-      currentNode = move;
+    } catch (error) {
+      console.error('Failed to fetch opening data:', error);
     }
   }
-  
-  // Update current path and node
-  currentPath = [...treePath];
-  currentNode = currentNode;
-  
-  // Update FEN and board
-  fen = chess.fen();
-  selectedSquare = null;
-  currentPosition = currentPosition; // trigger reactivity
-  updateBoard();
-  
-  closeRepertoireModal();
-}
 
-function deleteVariation(treePath) {
-  if (treePath.length === 0) {
-    alert('Cannot delete the root position');
-    return;
+  function displayRepertoire() {
+    showRepertoireModal = true;
   }
-  
-  // Navigate to the parent of the move to be deleted
-  let parentNode = moveTree;
-  for (let i = 0; i < treePath.length - 1; i++) {
-    const moveIndex = treePath[i];
-    if (parentNode.moves && parentNode.moves[moveIndex]) {
-      parentNode = parentNode.moves[moveIndex];
-    }
-  }
-  
-  // Remove the move from the parent's moves array
-  const moveIndexToDelete = treePath[treePath.length - 1];
-  if (parentNode.moves && parentNode.moves[moveIndexToDelete]) {
-    parentNode.moves.splice(moveIndexToDelete, 1);
-    
-    // Update current path if we're deleting the current position or a parent
-    if (treePath.length <= currentPath.length) {
-      const isCurrentPathAffected = treePath.every((path, index) => currentPath[index] === path);
-      if (isCurrentPathAffected) {
-        // Reset to root if current position is being deleted
-        currentPath = [];
-        currentNode = moveTree;
-        resetBoard();
-      }
-    }
-    
-    // Trigger reactivity
-    moveTree = moveTree;
-    currentPosition = currentPosition;
-    
-    alert('Variation deleted successfully!');
-  }
-}
 
-function renderMoveTree(node, depth = 0, parentPath = []) {
-  if (!node.moves || node.moves.length === 0) {
-    return [];
+  function closeRepertoireModal() {
+    showRepertoireModal = false;
   }
-  
-  return node.moves.map((move, index) => {
-    const currentPath = [...parentPath, index];
+
+  function makeMove(san) {
+    if (!chess) return;
+    const move = chess.move(san);
+    if (move) {
+      fen = chess.fen();
+      addMoveToTree(move.from, move.to, move.san);
+      selectedSquare = null;
+      legalMoves = getLegalMoves();
+      updateBoard();
+    }
+  }
+
+  function showMoveArrow(move) {
+    hoveredMove = move;
+    if (board) {
+      board.setShapes([{
+        orig: move.uci.slice(0, 2),
+        dest: move.uci.slice(2, 4),
+        brush: 'green'
+      }]);
+    }
+  }
+
+  function clearMoveArrow() {
+    hoveredMove = null;
+    if (board) {
+      board.setShapes([]);
+    }
+  }
+
+  function getMovePercents(move) {
+    const total = move.white + move.black + move.draws;
     return {
-      move,
-      depth,
-      index,
-      path: currentPath,
-      children: renderMoveTree(move, depth + 1, currentPath)
+      total,
+      whitePct: total > 0 ? Math.round((move.white / total) * 100) : 0,
+      blackPct: total > 0 ? Math.round((move.black / total) * 100) : 0,
+      drawPct: total > 0 ? Math.round((move.draws / total) * 100) : 0
     };
-  });
-}
+  }
+
+  function renderMoveTree(node, depth = 0, path = []) {
+    const result = [];
+    if (node.moves && node.moves.length > 0) {
+      node.moves.forEach((move, index) => {
+        const currentPath = [...path, index];
+        result.push({
+          move,
+          depth,
+          index,
+          path: currentPath,
+          children: renderMoveTree(move, depth + 1, currentPath)
+        });
+      });
+    }
+    return result;
+  }
+
+  function deleteVariation(path) {
+    // Navigate to the parent node
+    let parent = moveTree;
+    for (let i = 0; i < path.length - 1; i++) {
+      parent = parent.moves[path[i]];
+    }
+    
+    // Remove the move at the specified path
+    if (parent.moves && parent.moves.length > path[path.length - 1]) {
+      parent.moves.splice(path[path.length - 1], 1);
+    }
+  }
+
+  // Computed property for current position
+  $: currentPosition = {
+    moves: fullMoveHistory.slice(0, currentHistoryIndex + 1).map(h => h.move)
+  };
 </script>
 
 <div class="container">
