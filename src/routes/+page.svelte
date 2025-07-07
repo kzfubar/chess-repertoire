@@ -31,12 +31,9 @@
   let currentPath = [];
   let currentNode = moveTree;
   
-  let repertoires = [
-    { id: 'white-default', name: 'White Repertoire', color: 'white', notes: '', moveTree: { fen: 'start', moves: [] }, fullHistory: [], currentHistoryIndex: -1, currentPath: [] },
-    { id: 'black-default', name: 'Black Repertoire', color: 'black', notes: '', moveTree: { fen: 'start', moves: [] }, fullHistory: [], currentHistoryIndex: -1, currentPath: [] }
-  ];
+  let repertoires = [];
   
-  let selectedRepertoireId = 'white-default';
+  let selectedRepertoireId = null;
   let showRepertoireModal = false;
   let saveStatus = '';
   let isLoading = false;
@@ -148,7 +145,12 @@
     currentNode = newMove;
   
     fullMoveHistory = fullMoveHistory.slice(0, currentHistoryIndex + 1);
-    fullMoveHistory.push({ move: newMove, treePath: [...currentPath], timestamp: Date.now() });
+    fullMoveHistory.push({ 
+      move: newMove, 
+      treePath: [...currentPath], 
+      timestamp: Date.now(),
+      isRepertoireMove: false // This is a new move made during analysis
+    });
     currentHistoryIndex = fullMoveHistory.length - 1;
   }
   
@@ -267,6 +269,11 @@
         const loadedRepertoires = await response.json();
         if (Array.isArray(loadedRepertoires)) {
           repertoires = loadedRepertoires;
+          // Select the first available repertoire
+          if (repertoires.length > 0 && !selectedRepertoireId) {
+            selectedRepertoireId = repertoires[0].id;
+            await onRepertoireChange();
+          }
         } else {
           console.error('Invalid response format:', loadedRepertoires);
           repertoires = [];
@@ -283,6 +290,26 @@
 
   // Add missing function definitions
   async function onRepertoireChange() {
+    if (!selectedRepertoireId) {
+      // No repertoire selected, reset to initial state
+      repertoireColor = 'white';
+      repertoireName = '';
+      repertoireNotes = '';
+      moveTree = { fen: 'start', moves: [] };
+      fullMoveHistory = [];
+      currentHistoryIndex = -1;
+      currentPath = [];
+      currentNode = moveTree;
+      
+      // Reset board to starting position
+      const { Chess } = await import('chess.js');
+      chess = new Chess();
+      fen = 'start';
+      selectedSquare = null;
+      initializeBoard();
+      return;
+    }
+    
     const selectedRepertoire = repertoires.find(r => r.id === selectedRepertoireId);
     if (selectedRepertoire) {
       repertoireColor = selectedRepertoire.color;
@@ -290,6 +317,12 @@
       repertoireNotes = selectedRepertoire.notes;
       moveTree = selectedRepertoire.moveTree;
       fullMoveHistory = selectedRepertoire.fullHistory;
+      
+      // Mark all existing moves as repertoire moves
+      fullMoveHistory = fullMoveHistory.map(entry => ({
+        ...entry,
+        isRepertoireMove: true
+      }));
       
       // Always start at the beginning when loading a repertoire
       currentHistoryIndex = -1;
@@ -323,16 +356,32 @@
   }
 
   async function saveRepertoire() {
+    if (!selectedRepertoireId) {
+      // No repertoire selected, create a new one
+      createNewRepertoire();
+      // Wait a moment for the new repertoire to be created
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    
     const selectedRepertoire = repertoires.find(r => r.id === selectedRepertoireId);
     if (selectedRepertoire) {
+      // Mark all current moves as repertoire moves before saving
+      const updatedFullHistory = fullMoveHistory.map(entry => ({
+        ...entry,
+        isRepertoireMove: true
+      }));
+      
       // Update the repertoire data
       selectedRepertoire.name = repertoireName;
       selectedRepertoire.color = repertoireColor;
       selectedRepertoire.notes = repertoireNotes;
       selectedRepertoire.moveTree = moveTree;
-      selectedRepertoire.fullHistory = fullMoveHistory;
+      selectedRepertoire.fullHistory = updatedFullHistory;
       selectedRepertoire.currentHistoryIndex = currentHistoryIndex;
       selectedRepertoire.currentPath = currentPath;
+      
+      // Update the local fullMoveHistory to reflect the changes
+      fullMoveHistory = updatedFullHistory;
       
       try {
         isLoading = true;
@@ -393,8 +442,23 @@
             selectedRepertoireId = repertoires[0].id;
             await onRepertoireChange();
           } else {
-            // Create a new default repertoire if none exist
-            createNewRepertoire();
+            // No repertoires left, reset to initial state
+            selectedRepertoireId = null;
+            repertoireColor = 'white';
+            repertoireName = '';
+            repertoireNotes = '';
+            moveTree = { fen: 'start', moves: [] };
+            fullMoveHistory = [];
+            currentHistoryIndex = -1;
+            currentPath = [];
+            currentNode = moveTree;
+            
+            // Reset board to starting position
+            const { Chess } = await import('chess.js');
+            chess = new Chess();
+            fen = 'start';
+            selectedSquare = null;
+            initializeBoard();
           }
         }
       } else {
@@ -552,6 +616,13 @@
     if (moveIndex >= fullMoveHistory.length) return false;
     
     const historyEntry = fullMoveHistory[moveIndex];
+    
+    // If the move has the isRepertoireMove flag, use that
+    if (historyEntry.hasOwnProperty('isRepertoireMove')) {
+      return historyEntry.isRepertoireMove;
+    }
+    
+    // For moves loaded from JSON (legacy), check if they have treePath
     if (!historyEntry.treePath) return false;
     
     // Check if this path exists in the current move tree
@@ -562,6 +633,7 @@
       }
       current = current.moves[index];
     }
+    
     return true;
   }
 </script>
@@ -579,13 +651,17 @@
           on:change={onRepertoireChange}
           class="repertoire-dropdown"
         >
-          {#each repertoires as repertoire}
-            <option value={repertoire.id}>
-              {repertoire.name} ({repertoire.color})
-            </option>
-          {/each}
+          {#if repertoires.length === 0}
+            <option value={null}>No repertoires available</option>
+          {:else}
+            {#each repertoires as repertoire}
+              <option value={repertoire.id}>
+                {repertoire.name} ({repertoire.color})
+              </option>
+            {/each}
+          {/if}
         </select>
-        {#if repertoires.length > 1}
+        {#if repertoires.length > 0 && selectedRepertoireId}
           <button 
             on:click={() => deleteRepertoire(selectedRepertoireId)}
             class="btn btn-danger btn-small"
@@ -614,11 +690,19 @@
   <div class="main-content-3col">
     <div class="notes-section">
       <h3>Repertoire Notes</h3>
-      <textarea 
-        bind:value={repertoireNotes} 
-        placeholder="Add general notes about this repertoire..."
-        class="notes-textarea"
-      ></textarea>
+      {#if selectedRepertoireId}
+        <textarea 
+          bind:value={repertoireNotes} 
+          placeholder="Add general notes about this repertoire..."
+          class="notes-textarea"
+        ></textarea>
+      {:else}
+        <textarea 
+          disabled
+          placeholder="Create a repertoire first to add notes..."
+          class="notes-textarea"
+        ></textarea>
+      {/if}
     </div>
     <div class="board-section centered">
       <div bind:this={boardElement} class="chess-board cg-board"></div>
@@ -709,14 +793,16 @@
     <div class="modal-overlay" on:click={closeRepertoireModal}>
       <div class="modal-content" on:click|stopPropagation>
         <div class="modal-header">
-          <h2>Repertoire: {repertoireName}</h2>
+          <h2>Repertoire: {selectedRepertoireId ? repertoireName : 'No Repertoire Selected'}</h2>
           <button on:click={closeRepertoireModal} class="close-button">&times;</button>
         </div>
         
         <div class="modal-body">
           <div class="repertoire-tree">
             <h3>Move Tree</h3>
-            {#if !moveTree.moves || moveTree.moves.length === 0}
+            {#if !selectedRepertoireId}
+              <p class="empty-repertoire">No repertoire selected. Create a new repertoire to get started.</p>
+            {:else if !moveTree.moves || moveTree.moves.length === 0}
               <p class="empty-repertoire">No moves in this repertoire yet.</p>
             {:else}
               <div class="move-tree-container">
@@ -768,7 +854,11 @@
           
           <div class="repertoire-notes">
             <h3>Repertoire Notes</h3>
-            <textarea bind:value={repertoireNotes} class="notes-textarea" placeholder="Add notes about this repertoire..."></textarea>
+            {#if selectedRepertoireId}
+              <textarea bind:value={repertoireNotes} class="notes-textarea" placeholder="Add notes about this repertoire..."></textarea>
+            {:else}
+              <textarea disabled class="notes-textarea" placeholder="Create a repertoire first to add notes..."></textarea>
+            {/if}
           </div>
         </div>
         
@@ -1372,19 +1462,23 @@
     border-color: #007bff;
   }
 
+  .move-history-item {
+    background: #e9ecef;
+    border: 1px solid #dee2e6;
+    border-radius: 3px;
+    padding: 2px 6px;
+    color: #6c757d;
+  }
+
   .move-history-item.in-repertoire {
     background: #d4edda;
     border: 1px solid #c3e6cb;
-    border-radius: 3px;
-    padding: 2px 6px;
     color: #155724;
   }
 
   .move-history-item.current-move {
-    background: #28a745;
-    border: 1px solid #1e7e34;
-    border-radius: 3px;
-    padding: 2px 6px;
+    background: #6c757d;
+    border: 1px solid #5a6268;
     color: white;
     font-weight: bold;
   }
