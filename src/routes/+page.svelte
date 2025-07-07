@@ -512,6 +512,29 @@
 
   function displayRepertoire() {
     showRepertoireModal = true;
+    
+    // Auto-select the current position or starting position
+    if (selectedRepertoireId && moveTree) {
+      const currentFen = fen === 'start' ? 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1' : fen;
+      const normalizedCurrentFen = currentFen.split(' ').slice(0, 4).join(' ');
+      
+      // Find the current position in the graph
+      const graph = buildPositionGraph();
+      const currentNode = graph.nodes.find(node => node.fen === normalizedCurrentFen);
+      
+      if (currentNode) {
+        selectedNode = currentNode;
+      } else {
+        // If current position not found, select the root node
+        const rootNode = graph.nodes.find(node => node.isRoot);
+        if (rootNode) {
+          selectedNode = rootNode;
+        }
+      }
+      
+      // Update the position board after selecting the node
+      setTimeout(() => updatePositionBoard(), 100);
+    }
   }
 
   function closeRepertoireModal() {
@@ -643,6 +666,14 @@
       nodes.get(currentFen).isCurrent = true;
     }
     
+    // Mark selected node if different from current
+    if (selectedNode && selectedNode.fen !== currentFen) {
+      const selectedFen = normalizeFen(selectedNode.fen);
+      if (nodes.has(selectedFen)) {
+        nodes.get(selectedFen).isSelected = true;
+      }
+    }
+    
     // Calculate node positions using a simple layout algorithm
     const positions = calculateNodePositions(nodeArray, edges);
     
@@ -750,6 +781,30 @@
 
   function selectNode(node) {
     selectedNode = node;
+    updatePositionBoard();
+  }
+
+  function updatePositionBoard() {
+    if (!selectedNode) return;
+    
+    // Wait for the DOM to update
+    setTimeout(() => {
+      const boardElement = document.querySelector('.position-board');
+      if (boardElement) {
+        // Clear existing board
+        boardElement.innerHTML = '';
+        
+        // Create a new chessground instance for the position
+        const positionBoard = Chessground(boardElement, {
+          fen: selectedNode.fullFen,
+          orientation: 'white',
+          movable: { free: false },
+          drawable: { enabled: false },
+          coordinates: true,
+          viewOnly: true
+        });
+      }
+    }, 10);
   }
 
   function renderMoveTree(node, depth = 0, path = []) {
@@ -814,8 +869,16 @@
     selectedSquare = null;
     updateBoard();
     
-    // Close the modal so user can continue building repertoire
-    showRepertoireModal = false;
+    // Update the selected node in the graph to show the new position
+    const currentFen = fen === 'start' ? 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1' : fen;
+    const normalizedCurrentFen = currentFen.split(' ').slice(0, 4).join(' ');
+    
+    const graph = buildPositionGraph();
+    const newNode = graph.nodes.find(node => node.fen === normalizedCurrentFen);
+    if (newNode) {
+      selectedNode = newNode;
+      updatePositionBoard();
+    }
   }
 
   // Computed property for current position
@@ -1060,6 +1123,9 @@
                       {#if node.isCurrent}
                         <circle cx="0" cy="0" r="25" class="current-ring" />
                       {/if}
+                      {#if node.isSelected}
+                        <circle cx="0" cy="0" r="30" class="selected-ring" />
+                      {/if}
                     </g>
                   {/each}
                 </svg>
@@ -1069,7 +1135,9 @@
                   <h4>Position Details</h4>
                   <div class="selected-node-info">
                     {#if selectedNode}
-                      <p class="selected-fen">{selectedNode.fen}</p>
+                      <div class="position-board-container">
+                        <div class="position-board" data-fen={selectedNode.fullFen}></div>
+                      </div>
                       {#if selectedNode.moves && selectedNode.moves.length > 0}
                         <div class="selected-moves">
                           <h5>Moves from this position ({selectedNode.turn === 'w' ? 'White' : 'Black'} to move):</h5>
@@ -1704,11 +1772,23 @@
     stroke: #007bff;
   }
 
+  .position-node.selected-node .node-circle {
+    fill: #FFE4B5;
+    stroke: #D2691E;
+  }
+
   .current-ring {
     fill: none;
     stroke: #007bff;
     stroke-width: 3;
     stroke-dasharray: 5,5;
+  }
+
+  .selected-ring {
+    fill: none;
+    stroke: #D2691E;
+    stroke-width: 3;
+    stroke-dasharray: 3,3;
   }
 
   .node-label {
@@ -1740,14 +1820,16 @@
     color: #333;
   }
 
-  .selected-fen {
-    font-family: monospace;
-    font-size: 12px;
-    color: #8B4513;
-    word-break: break-all;
+  .position-board-container {
     margin-bottom: 15px;
-    padding: 8px;
-    background: #DEB887;
+    display: flex;
+    justify-content: center;
+  }
+
+  .position-board {
+    width: 200px;
+    height: 200px;
+    border: 2px solid #8B4513;
     border-radius: 4px;
   }
 
