@@ -156,14 +156,15 @@
   function calculateNodePositions(nodes, edges) {
     const positions = [];
     const width = 800;
-    const height = 500;
+    const height = 600;
     const nodeRadius = 25;
-    const levelHeight = 100;
-    const nodeSpacing = 150;
+    const rowHeight = 80;
+    const nodeSpacing = 120;
     
-    // Build adjacency list
+    // Build adjacency list and track levels
     const adjacency = new Map();
     const children = new Map();
+    const nodeLevels = new Map(); // fen -> level (0 = root, 1 = first move, etc.)
     
     nodes.forEach(node => {
       adjacency.set(node.fen, []);
@@ -179,68 +180,81 @@
     const root = nodes.find(node => node.isRoot);
     if (!root) return positions;
     
-    // Calculate subtree sizes and positions recursively
-    const subtreeSizes = new Map();
-    const nodePositions = new Map();
+    // Calculate levels for each node using BFS
+    const queue = [{ fen: root.fen, level: 0 }];
+    const visited = new Set();
     
-    function calculateSubtreeSize(nodeFen) {
-      if (subtreeSizes.has(nodeFen)) return subtreeSizes.get(nodeFen);
+    while (queue.length > 0) {
+      const { fen, level } = queue.shift();
+      if (visited.has(fen)) continue;
       
-      const childNodes = children.get(nodeFen) || [];
-      if (childNodes.length === 0) {
-        subtreeSizes.set(nodeFen, 1);
-        return 1;
-      }
+      visited.add(fen);
+      nodeLevels.set(fen, level);
       
-      let totalSize = 0;
+      const childNodes = children.get(fen) || [];
       childNodes.forEach(childFen => {
-        totalSize += calculateSubtreeSize(childFen);
-      });
-      
-      subtreeSizes.set(nodeFen, Math.max(1, totalSize));
-      return subtreeSizes.get(nodeFen);
-    }
-    
-    function positionNode(nodeFen, x, y, availableWidth) {
-      const node = nodes.find(n => n.fen === nodeFen);
-      if (!node) return;
-      
-      nodePositions.set(nodeFen, { x, y });
-      
-      const childNodes = children.get(nodeFen) || [];
-      if (childNodes.length === 0) return;
-      
-      const totalChildSize = childNodes.reduce((sum, child) => sum + calculateSubtreeSize(child), 0);
-      let currentX = x - (availableWidth / 2);
-      
-      childNodes.forEach(childFen => {
-        const childSize = calculateSubtreeSize(childFen);
-        const childWidth = (childSize / totalChildSize) * availableWidth;
-        const childX = currentX + (childWidth / 2);
-        
-        positionNode(childFen, childX, y + levelHeight, childWidth);
-        currentX += childWidth;
+        if (!visited.has(childFen)) {
+          queue.push({ fen: childFen, level: level + 1 });
+        }
       });
     }
     
-    // Calculate all subtree sizes first
-    calculateSubtreeSize(root.fen);
-    
-    // Position the tree starting from root
-    positionNode(root.fen, width / 2, 50, width - 100);
-    
-    // Convert to array format
+    // Group nodes by level
+    const nodesByLevel = new Map();
     nodes.forEach(node => {
-      const pos = nodePositions.get(node.fen);
-      if (pos) {
-        positions.push(pos);
+      const level = nodeLevels.get(node.fen) || 0;
+      if (!nodesByLevel.has(level)) {
+        nodesByLevel.set(level, []);
+      }
+      nodesByLevel.get(level).push(node);
+    });
+    
+    // Calculate positions for each level
+    const maxLevel = Math.max(...nodesByLevel.keys());
+    
+    nodesByLevel.forEach((levelNodes, level) => {
+      const y = 20 + (level * rowHeight) + (rowHeight / 2); // Center vertically in row, start closer to top
+      const totalWidth = (levelNodes.length - 1) * nodeSpacing;
+      const startX = (width - totalWidth) / 2;
+      
+      levelNodes.forEach((node, index) => {
+        const x = startX + (index * nodeSpacing);
+        positions.push({ x, y });
+      });
+    });
+    
+    // Map positions back to nodes in the correct order
+    const finalPositions = [];
+    nodes.forEach(node => {
+      const level = nodeLevels.get(node.fen) || 0;
+      const levelNodes = nodesByLevel.get(level) || [];
+      const nodeIndex = levelNodes.findIndex(n => n.fen === node.fen);
+      
+      if (nodeIndex !== -1) {
+        const y = 20 + (level * rowHeight) + (rowHeight / 2); // Center vertically in row, start closer to top
+        const totalWidth = (levelNodes.length - 1) * nodeSpacing;
+        const startX = (width - totalWidth) / 2;
+        const x = startX + (nodeIndex * nodeSpacing);
+        finalPositions.push({ x, y });
       } else {
         // Fallback for nodes not in the tree
-        positions.push({ x: 100, y: 100 });
+        finalPositions.push({ x: 100, y: 100 });
       }
     });
     
-    return positions;
+    return finalPositions;
+  }
+
+  function getNodeLevel(node, edges) {
+    if (node.isRoot) return 0;
+    
+    // Find the edge that leads to this node
+    const incomingEdge = edges.find(edge => edge.to === node.fen);
+    if (incomingEdge) {
+      return incomingEdge.path.length;
+    }
+    
+    return 0;
   }
 
   function selectNode(node) {
@@ -277,10 +291,13 @@
     for (let i = 0; i < path.length - 1; i++) {
       parent = parent.moves[path[i]];
     }
-    
     // Remove the move at the specified path
     if (parent.moves && parent.moves.length > path[path.length - 1]) {
       parent.moves.splice(path[path.length - 1], 1);
+      // Save the updated repertoire
+      onSaveRepertoire();
+      // Force Svelte to re-render the graph
+      moveTree = { ...moveTree };
     }
   }
 
@@ -323,6 +340,31 @@
           {@const graph = buildPositionGraph()}
           <div class="position-graph-container">
             <svg class="graph-svg" width="100%" height="600" viewBox="0 0 800 600">
+              <!-- Background rows for turns -->
+              {#if graph.nodes.length > 0}
+                {@const maxLevel = Math.max(...graph.nodes.map(n => getNodeLevel(n, graph.edges)))}
+                {#each Array.from({length: maxLevel + 1}, (_, i) => i) as level}
+                  {@const isWhiteTurn = level % 2 === 0}
+                  <rect 
+                    x="0" 
+                    y="{15 + level * 80}" 
+                    width="800" 
+                    height="80" 
+                    class="turn-row {isWhiteTurn ? 'white-turn' : 'black-turn'}"
+                    opacity="0.1"
+                  />
+                  <text 
+                    x="10" 
+                    y="{55 + level * 80}" 
+                    class="turn-label {isWhiteTurn ? 'white-turn-text' : 'black-turn-text'}"
+                    font-size="14"
+                    font-weight="bold"
+                  >
+                    {isWhiteTurn ? 'White to move' : 'Black to move'}
+                  </text>
+                {/each}
+              {/if}
+              
               <!-- Edges -->
               {#each graph.edges as edge}
                 {@const fromNode = graph.nodes.find(n => n.fen === edge.from)}
@@ -515,6 +557,30 @@
     border: 1px solid #DEB887;
     border-radius: 8px;
     background: #FAEBD7;
+  }
+
+  .turn-row {
+    fill: #DEB887;
+  }
+
+  .turn-row.white-turn {
+    fill: #F5F5DC;
+  }
+
+  .turn-row.black-turn {
+    fill: #DEB887;
+  }
+
+  .turn-label {
+    fill: #8B4513;
+  }
+
+  .turn-label.white-turn-text {
+    fill: #2F4F2F;
+  }
+
+  .turn-label.black-turn-text {
+    fill: #8B4513;
   }
 
   .graph-edge {

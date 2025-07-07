@@ -62,78 +62,13 @@
                     "variations": []
                   },
                   {
-                    "id": "1751849826684",
-                    "from": "b1",
-                    "to": "c3",
-                    "san": "Nc3",
-                    "fen": "rnbqkbnr/ppp2ppp/4p3/3p4/2PP4/2N5/PP2PPPP/R1BQKBNR b KQkq - 1 3",
-                    "notes": "",
-                    "moves": [
-                      {
-                        "id": "1751849828025",
-                        "from": "c7",
-                        "to": "c6",
-                        "san": "c6",
-                        "fen": "rnbqkbnr/pp3ppp/2p1p3/3p4/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq - 0 4",
-                        "notes": "",
-                        "moves": [
-                          {
-                            "id": "1751849829509",
-                            "from": "g1",
-                            "to": "f3",
-                            "san": "Nf3",
-                            "fen": "rnbqkbnr/pp3ppp/2p1p3/3p4/2PP4/2N2N2/PP2PPPP/R1BQKB1R b KQkq - 1 4",
-                            "notes": "",
-                            "moves": [],
-                            "variations": []
-                          }
-                        ],
-                        "variations": []
-                      }
-                    ],
-                    "variations": []
-                  },
-                  {
                     "id": "1751849842497",
                     "from": "c7",
                     "to": "c6",
                     "san": "c6",
                     "fen": "rnbqkbnr/pp2pppp/2p5/3p4/2PP4/8/PP2PPPP/RNBQKBNR w KQkq - 0 3",
                     "notes": "",
-                    "moves": [
-                      {
-                        "id": "1751849849983",
-                        "from": "b1",
-                        "to": "c3",
-                        "san": "Nc3",
-                        "fen": "rnbqkbnr/pp2pppp/2p5/3p4/2PP4/2N5/PP2PPPP/R1BQKBNR b KQkq - 1 3",
-                        "notes": "",
-                        "moves": [
-                          {
-                            "id": "1751849852405",
-                            "from": "e7",
-                            "to": "e6",
-                            "san": "e6",
-                            "fen": "rnbqkbnr/pp3ppp/2p1p3/3p4/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq - 0 4",
-                            "notes": "",
-                            "moves": [
-                              {
-                                "id": "1751849854058",
-                                "from": "g1",
-                                "to": "f3",
-                                "san": "Nf3",
-                                "fen": "rnbqkbnr/pp3ppp/2p1p3/3p4/2PP4/2N2N2/PP2PPPP/R1BQKB1R b KQkq - 1 4",
-                                "notes": "",
-                                "moves": [],
-                                "variations": []
-                              }
-                            ],
-                            "variations": []
-                          }
-                        ],
-                        "variations": []
-                      }
-                    ],
+                    "moves": [],
                     "variations": []
                   }
                 ],
@@ -421,14 +356,6 @@
       "isRepertoireMove": true
     }
   ],
-  "currentHistoryIndex": 6,
-  "currentPath": [
-    0,
-    0,
-    0,
-    3,
-    0,
-    0,
-    0
-  ]
+  "currentHistoryIndex": -1,
+  "currentPath": []
 }
