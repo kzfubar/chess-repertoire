@@ -202,7 +202,7 @@
   }
   
   async function goBackOneMove() {
-    if (currentHistoryIndex <= 0) return;
+    if (currentHistoryIndex <= -1) return;
     currentHistoryIndex--;
     await navigateToHistoryPosition();
   }
@@ -290,11 +290,11 @@
       repertoireNotes = selectedRepertoire.notes;
       moveTree = selectedRepertoire.moveTree;
       fullMoveHistory = selectedRepertoire.fullHistory;
-      currentHistoryIndex = selectedRepertoire.currentHistoryIndex;
-      currentPath = selectedRepertoire.currentPath;
       
-      // Set currentNode based on the current path
-      currentNode = navigateToNode(moveTree, currentPath);
+      // Always start at the beginning when loading a repertoire
+      currentHistoryIndex = -1;
+      currentPath = [];
+      currentNode = moveTree;
       
       // Reset board to starting position
       const { Chess } = await import('chess.js');
@@ -693,12 +693,12 @@
       {/if}
       <h3>Move History</h3>
       <div class="move-history">
-        {#each currentPosition.moves as move, i}
-          <span class="move-history-item {isMoveInRepertoire(i) ? 'in-repertoire' : ''}">
+        {#each fullMoveHistory as historyEntry, i}
+          <span class="move-history-item {isMoveInRepertoire(i) ? 'in-repertoire' : ''} {i === currentHistoryIndex ? 'current-move' : ''}">
             {#if i % 2 === 0}
               <span class="move-number">{Math.floor(i/2) + 1}.</span>
             {/if}
-            <span class="move-san-history">{move.san}</span>
+            <span class="move-san-history">{historyEntry.move.san}</span>
           </span>
         {/each}
       </div>
@@ -1378,6 +1378,21 @@
     border-radius: 3px;
     padding: 2px 6px;
     color: #155724;
+  }
+
+  .move-history-item.current-move {
+    background: #28a745;
+    border: 1px solid #1e7e34;
+    border-radius: 3px;
+    padding: 2px 6px;
+    color: white;
+    font-weight: bold;
+  }
+
+  .move-history-item.in-repertoire.current-move {
+    background: #1e7e34;
+    border: 1px solid #155724;
+    color: white;
   }
 
   .move-actions {
