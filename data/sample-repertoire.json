@@ -1,0 +1,64 @@
+{
+  "id": "sample-repertoire",
+  "name": "Sample Repertoire",
+  "color": "white",
+  "notes": "This is a sample repertoire to demonstrate the JSON structure.",
+  "moveTree": {
+    "fen": "start",
+    "moves": [
+      {
+        "id": "1",
+        "from": "e2",
+        "to": "e4",
+        "san": "e4",
+        "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
+        "notes": "Classical opening move",
+        "moves": [
+          {
+            "id": "2",
+            "from": "e7",
+            "to": "e5",
+            "san": "e5",
+            "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2",
+            "notes": "Black responds with e5",
+            "moves": []
+          }
+        ],
+        "variations": []
+      }
+    ],
+    "variations": []
+  },
+  "fullHistory": [
+    {
+      "move": {
+        "id": "1",
+        "from": "e2",
+        "to": "e4",
+        "san": "e4",
+        "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
+        "notes": "Classical opening move",
+        "moves": [],
+        "variations": []
+      },
+      "treePath": [0],
+      "timestamp": 1703123456789
+    },
+    {
+      "move": {
+        "id": "2",
+        "from": "e7",
+        "to": "e5",
+        "san": "e5",
+        "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2",
+        "notes": "Black responds with e5",
+        "moves": [],
+        "variations": []
+      },
+      "treePath": [0, 0],
+      "timestamp": 1703123456790
+    }
+  ],
+  "currentHistoryIndex": 1,
+  "currentPath": [0, 0]
+} 

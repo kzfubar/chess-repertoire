@@ -38,11 +38,13 @@
   
   let selectedRepertoireId = 'white-default';
   let showRepertoireModal = false;
+  let saveStatus = '';
+  let isLoading = false;
   
   onMount(async () => {
     const { Chess } = await import('chess.js');
     chess = new Chess();
-    loadRepertoires();
+    await loadRepertoires();
     initializeBoard();
     document.addEventListener('keydown', handleKeydown);
     
@@ -224,17 +226,59 @@
   async function navigateToHistoryPosition() {
     const { Chess } = await import('chess.js');
     chess = new Chess();
+    
+    // Reset to root
+    currentNode = moveTree;
+    currentPath = [];
+    
+    // Navigate through the move history and update currentNode and currentPath
     for (let i = 0; i <= currentHistoryIndex; i++) {
-      chess.move(fullMoveHistory[i].move);
+      const historyEntry = fullMoveHistory[i];
+      chess.move(historyEntry.move);
+      
+      // Update currentNode and currentPath based on the tree path
+      if (historyEntry.treePath) {
+        currentPath = [...historyEntry.treePath];
+        currentNode = navigateToNode(moveTree, currentPath);
+      }
     }
+    
     fen = chess.fen();
     selectedSquare = null;
     updateBoard();
   }
+
+  function navigateToNode(node, path) {
+    let current = node;
+    for (const index of path) {
+      if (current.moves && current.moves[index]) {
+        current = current.moves[index];
+      } else {
+        break;
+      }
+    }
+    return current;
+  }
   
-  function loadRepertoires() {
-    const saved = localStorage.getItem('chessRepertoires');
-    if (saved) repertoires = JSON.parse(saved);
+  async function loadRepertoires() {
+    try {
+      const response = await fetch('/api/repertoires');
+      if (response.ok) {
+        const loadedRepertoires = await response.json();
+        if (Array.isArray(loadedRepertoires)) {
+          repertoires = loadedRepertoires;
+        } else {
+          console.error('Invalid response format:', loadedRepertoires);
+          repertoires = [];
+        }
+      } else {
+        console.error('Failed to load repertoires:', response.status);
+        repertoires = [];
+      }
+    } catch (error) {
+      console.error('Error loading repertoires:', error);
+      repertoires = [];
+    }
   }
 
   // Add missing function definitions
@@ -248,7 +292,9 @@
       fullMoveHistory = selectedRepertoire.fullHistory;
       currentHistoryIndex = selectedRepertoire.currentHistoryIndex;
       currentPath = selectedRepertoire.currentPath;
-      currentNode = moveTree;
+      
+      // Set currentNode based on the current path
+      currentNode = navigateToNode(moveTree, currentPath);
       
       // Reset board to starting position
       const { Chess } = await import('chess.js');
@@ -276,9 +322,10 @@
     onRepertoireChange();
   }
 
-  function saveRepertoire() {
+  async function saveRepertoire() {
     const selectedRepertoire = repertoires.find(r => r.id === selectedRepertoireId);
     if (selectedRepertoire) {
+      // Update the repertoire data
       selectedRepertoire.name = repertoireName;
       selectedRepertoire.color = repertoireColor;
       selectedRepertoire.notes = repertoireNotes;
@@ -287,7 +334,74 @@
       selectedRepertoire.currentHistoryIndex = currentHistoryIndex;
       selectedRepertoire.currentPath = currentPath;
       
-      localStorage.setItem('chessRepertoires', JSON.stringify(repertoires));
+      try {
+        isLoading = true;
+        saveStatus = 'Saving...';
+        const response = await fetch('/api/repertoires', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(selectedRepertoire)
+        });
+        
+        if (response.ok) {
+          const result = await response.json();
+          saveStatus = 'Saved successfully!';
+          console.log('Repertoire saved successfully:', result);
+          
+          // Clear status after 3 seconds
+          setTimeout(() => {
+            saveStatus = '';
+          }, 3000);
+        } else {
+          console.error('Failed to save repertoire:', response.status);
+          const error = await response.json();
+          console.error('Error details:', error);
+          saveStatus = 'Save failed!';
+        }
+              } catch (error) {
+          console.error('Error saving repertoire:', error);
+          saveStatus = 'Save failed!';
+        } finally {
+          isLoading = false;
+        }
+    }
+  }
+
+  async function deleteRepertoire(repertoireId) {
+    if (!confirm('Are you sure you want to delete this repertoire? This action cannot be undone.')) {
+      return;
+    }
+    
+    try {
+      const response = await fetch('/api/repertoires', {
+        method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ id: repertoireId })
+      });
+      
+      if (response.ok) {
+        // Remove from local array
+        repertoires = repertoires.filter(r => r.id !== repertoireId);
+        
+        // If the deleted repertoire was selected, select the first available one
+        if (selectedRepertoireId === repertoireId) {
+          if (repertoires.length > 0) {
+            selectedRepertoireId = repertoires[0].id;
+            await onRepertoireChange();
+          } else {
+            // Create a new default repertoire if none exist
+            createNewRepertoire();
+          }
+        }
+      } else {
+        console.error('Failed to delete repertoire:', response.status);
+      }
+    } catch (error) {
+      console.error('Error deleting repertoire:', error);
     }
   }
 
@@ -392,10 +506,64 @@
     }
   }
 
+  async function navigateToMove(path) {
+    // Navigate to the specified move in the tree
+    currentPath = [...path];
+    currentNode = navigateToNode(moveTree, currentPath);
+    
+    // Reconstruct the chess position
+    const { Chess } = await import('chess.js');
+    chess = new Chess();
+    
+    // Build the move history up to this point
+    fullMoveHistory = [];
+    currentHistoryIndex = -1;
+    
+    let current = moveTree;
+    for (let i = 0; i < path.length; i++) {
+      if (current.moves && current.moves[path[i]]) {
+        const move = current.moves[path[i]];
+        chess.move(move);
+        fullMoveHistory.push({ 
+          move, 
+          treePath: path.slice(0, i + 1), 
+          timestamp: Date.now() 
+        });
+        currentHistoryIndex = i;
+        current = move;
+      }
+    }
+    
+    fen = chess.fen();
+    selectedSquare = null;
+    updateBoard();
+    
+    // Close the modal so user can continue building repertoire
+    showRepertoireModal = false;
+  }
+
   // Computed property for current position
   $: currentPosition = {
     moves: fullMoveHistory.slice(0, currentHistoryIndex + 1).map(h => h.move)
   };
+
+  function isMoveInRepertoire(moveIndex) {
+    // Check if the move at the given index is part of the current repertoire tree
+    if (moveIndex >= fullMoveHistory.length) return false;
+    
+    const historyEntry = fullMoveHistory[moveIndex];
+    if (!historyEntry.treePath) return false;
+    
+    // Check if this path exists in the current move tree
+    let current = moveTree;
+    for (const index of historyEntry.treePath) {
+      if (!current.moves || !current.moves[index]) {
+        return false;
+      }
+      current = current.moves[index];
+    }
+    return true;
+  }
 </script>
 
 <div class="container">
@@ -404,21 +572,37 @@
   <div class="controls">
     <div class="repertoire-selector">
       <label for="repertoire-select">Select Repertoire:</label>
-      <select 
-        id="repertoire-select"
-        bind:value={selectedRepertoireId} 
-        on:change={onRepertoireChange}
-        class="repertoire-dropdown"
-      >
-        {#each repertoires as repertoire}
-          <option value={repertoire.id}>
-            {repertoire.name} ({repertoire.color})
-          </option>
-        {/each}
-      </select>
+      <div class="repertoire-controls">
+        <select 
+          id="repertoire-select"
+          bind:value={selectedRepertoireId} 
+          on:change={onRepertoireChange}
+          class="repertoire-dropdown"
+        >
+          {#each repertoires as repertoire}
+            <option value={repertoire.id}>
+              {repertoire.name} ({repertoire.color})
+            </option>
+          {/each}
+        </select>
+        {#if repertoires.length > 1}
+          <button 
+            on:click={() => deleteRepertoire(selectedRepertoireId)}
+            class="btn btn-danger btn-small"
+            title="Delete current repertoire"
+          >
+            ×
+          </button>
+        {/if}
+      </div>
     </div>
     <button on:click={createNewRepertoire} class="btn btn-success">Create New Repertoire</button>
-    <button on:click={saveRepertoire} class="btn btn-primary">Save Repertoire</button>
+    <button on:click={saveRepertoire} class="btn btn-primary" disabled={isLoading}>
+      {isLoading ? 'Saving...' : 'Save Repertoire'}
+    </button>
+    {#if saveStatus}
+      <span class="save-status {saveStatus.includes('failed') ? 'error' : 'success'}">{saveStatus}</span>
+    {/if}
     <button on:click={resetBoard} class="btn btn-warning">Reset Board</button>
     <button on:click={fetchLichessOpening} class="btn btn-info">Show Lichess Data</button>
     <button on:click={displayRepertoire} class="btn btn-secondary">Display Repertoire</button>
@@ -510,7 +694,7 @@
       <h3>Move History</h3>
       <div class="move-history">
         {#each currentPosition.moves as move, i}
-          <span class="move-history-item">
+          <span class="move-history-item {isMoveInRepertoire(i) ? 'in-repertoire' : ''}">
             {#if i % 2 === 0}
               <span class="move-number">{Math.floor(i/2) + 1}.</span>
             {/if}
@@ -538,7 +722,7 @@
               <div class="move-tree-container">
                 {#each renderMoveTree(moveTree) as treeNode}
                   <div class="move-tree-item" style="margin-left: {treeNode.depth * 20}px;">
-                    <div class="move-item">
+                    <div class="move-item {JSON.stringify(currentPath) === JSON.stringify(treeNode.path) ? 'selected' : ''}" on:click={() => navigateToMove(treeNode.path)}>
                       <span class="move-number">{treeNode.index + 1}.</span>
                       <span class="move-san">{treeNode.move.san}</span>
                       {#if treeNode.move.notes}
@@ -557,7 +741,7 @@
                     {#if treeNode.children && treeNode.children.length > 0}
                       {#each treeNode.children as childNode}
                         <div class="move-tree-item" style="margin-left: 20px;">
-                          <div class="move-item variation">
+                          <div class="move-item variation {JSON.stringify(currentPath) === JSON.stringify(childNode.path) ? 'selected' : ''}" on:click={() => navigateToMove(childNode.path)}>
                             <span class="move-number">({childNode.index + 1})</span>
                             <span class="move-san">{childNode.move.san}</span>
                             {#if childNode.move.notes}
@@ -625,6 +809,12 @@
     color: #495057;
   }
 
+  .repertoire-controls {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
   .repertoire-dropdown {
     padding: 8px 12px;
     border: 1px solid #ddd;
@@ -632,6 +822,25 @@
     font-size: 14px;
     background: white;
     min-width: 200px;
+  }
+
+  .save-status {
+    padding: 8px 12px;
+    border-radius: 4px;
+    font-size: 14px;
+    font-weight: bold;
+  }
+
+  .save-status.success {
+    background-color: #d4edda;
+    color: #155724;
+    border: 1px solid #c3e6cb;
+  }
+
+  .save-status.error {
+    background-color: #f8d7da;
+    color: #721c24;
+    border: 1px solid #f5c6cb;
   }
 
   .btn {
@@ -1150,6 +1359,25 @@
     background: #f0f8ff; /* A light blue background for variations */
     border: 1px solid #cce5ff;
     margin-left: 20px; /* Indent variations */
+  }
+
+  .move-item.selected {
+    border-color: #007bff;
+    background: #e3f2fd;
+    box-shadow: 0 0 0 2px rgba(0, 123, 255, 0.25);
+  }
+
+  .move-item.selected.variation {
+    background: #e3f2fd;
+    border-color: #007bff;
+  }
+
+  .move-history-item.in-repertoire {
+    background: #d4edda;
+    border: 1px solid #c3e6cb;
+    border-radius: 3px;
+    padding: 2px 6px;
+    color: #155724;
   }
 
   .move-actions {
