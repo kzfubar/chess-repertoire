@@ -551,6 +551,12 @@
       return parts.slice(0, 4).join(' '); // Remove move counter and halfmove clock
     }
     
+    // Helper function to determine whose turn it is from FEN
+    function getTurnFromFen(fen) {
+      const parts = fen.split(' ');
+      return parts[1]; // 'w' for white, 'b' for black
+    }
+    
     // Add root node
     const rootFen = normalizeFen(moveTree.fen);
     nodes.set(rootFen, {
@@ -559,7 +565,8 @@
       fullFen: moveTree.fen,
       isRoot: true,
       isCurrent: false,
-      moves: []
+      moves: [],
+      turn: getTurnFromFen(moveTree.fen)
     });
     
     // Recursive function to build graph
@@ -578,18 +585,12 @@
             fullFen: move.fen,
             isRoot: false,
             isCurrent: false,
-            moves: []
+            moves: [],
+            turn: getTurnFromFen(move.fen)
           });
         }
         
         const targetNode = nodes.get(moveFen);
-        
-        // Add the move to the target node's moves list
-        targetNode.moves.push({
-          ...move,
-          path: currentPath,
-          fromFen: parentFen || rootFen
-        });
         
         // Add edge
         edges.push({
@@ -607,6 +608,18 @@
     // Build the graph starting from root
     addNodeToGraph(moveTree);
     
+    // Now populate each node's moves array with moves that follow FROM that position
+    const nodeArray = Array.from(nodes.values());
+    nodeArray.forEach(node => {
+      // Find all edges that start from this node
+      const outgoingEdges = edges.filter(edge => edge.from === node.fen);
+      node.moves = outgoingEdges.map(edge => ({
+        ...edge.move,
+        path: edge.path,
+        toFen: edge.to
+      }));
+    });
+    
     // Mark current position
     const currentFen = normalizeFen(fen);
     if (nodes.has(currentFen)) {
@@ -614,7 +627,6 @@
     }
     
     // Calculate node positions using a simple layout algorithm
-    const nodeArray = Array.from(nodes.values());
     const positions = calculateNodePositions(nodeArray, edges);
     
     // Add positions to nodes
@@ -1040,9 +1052,9 @@
                       <p class="selected-fen">{selectedNode.fen}</p>
                       {#if selectedNode.moves && selectedNode.moves.length > 0}
                         <div class="selected-moves">
-                          <h5>Moves from this position:</h5>
+                          <h5>Moves from this position ({selectedNode.turn === 'w' ? 'White' : 'Black'} to move):</h5>
                           {#each selectedNode.moves as moveData}
-                            <div class="graph-move-item" on:click={() => navigateToMove(moveData.path)}>
+                            <div class="graph-move-item {selectedNode.turn === 'w' ? 'white-move' : 'black-move'}" on:click={() => navigateToMove(moveData.path)}>
                               <span class="move-san">{moveData.san}</span>
                               {#if moveData.notes}
                                 <span class="move-notes">({moveData.notes})</span>
@@ -1744,6 +1756,24 @@
     font-size: 12px;
     color: #666;
     font-style: italic;
+  }
+
+  .graph-move-item.white-move {
+    border-left: 4px solid #fff;
+    background: #f8f9fa;
+  }
+
+  .graph-move-item.black-move {
+    border-left: 4px solid #222;
+    background: #e9ecef;
+  }
+
+  .graph-move-item.white-move .move-san {
+    color: #333;
+  }
+
+  .graph-move-item.black-move .move-san {
+    color: #222;
   }
 
   .move-tree-container {
