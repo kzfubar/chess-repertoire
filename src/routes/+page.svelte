@@ -180,15 +180,19 @@
         toggleRepertoireColor();
         break;
       case 'ArrowLeft':
+        e.preventDefault();
         goBackOneMove();
         break;
       case 'ArrowRight':
+        e.preventDefault();
         goForwardOneMove();
         break;
-      case 'Home':
+      case 'ArrowUp':
+        e.preventDefault();
         goToStart();
         break;
-      case 'End':
+      case 'ArrowDown':
+        e.preventDefault();
         goToEnd();
         break;
     }
@@ -249,6 +253,15 @@
     fen = chess.fen();
     selectedSquare = null;
     updateBoard();
+  }
+
+  async function navigateToHistoryMove(moveIndex) {
+    if (moveIndex < -1 || moveIndex >= fullMoveHistory.length) {
+      return; // Invalid index
+    }
+    
+    currentHistoryIndex = moveIndex;
+    await navigateToHistoryPosition();
   }
 
   function navigateToNode(node, path) {
@@ -973,11 +986,15 @@
       <h3>Move History</h3>
       <div class="move-history">
         {#each fullMoveHistory as historyEntry, i}
-          <span class="move-history-item {isMoveInRepertoire(i) ? 'in-repertoire' : ''} {i === currentHistoryIndex ? 'current-move' : ''}">
-            {#if i % 2 === 0}
-              <span class="move-number">{Math.floor(i/2) + 1}.</span>
-            {/if}
-            <span class="move-san-history">{historyEntry.move.san}</span>
+          {#if i % 2 === 0}
+            <span class="move-number">{Math.floor(i/2) + 1}.</span>
+          {/if}
+          <span 
+            class="move-history-item {isMoveInRepertoire(i) ? 'in-repertoire' : ''} {i === currentHistoryIndex ? 'current-move' : ''}"
+            on:click={() => navigateToHistoryMove(i)}
+            title="Click to go to this move"
+          >
+            {historyEntry.move.san}
           </span>
         {/each}
       </div>
@@ -1426,6 +1443,7 @@
     background: #f8f9fa;
     border-radius: 4px;
     font-family: monospace;
+    align-items: center;
   }
 
   .move-history-item {
@@ -1845,6 +1863,21 @@
     border-radius: 3px;
     padding: 2px 6px;
     color: #6c757d;
+    cursor: pointer;
+    transition: background-color 0.2s, transform 0.1s;
+    display: inline-block;
+  }
+
+  .move-history-item:hover {
+    background: #dee2e6;
+    transform: scale(1.05);
+  }
+
+  .move-number {
+    font-weight: bold;
+    color: #495057;
+    cursor: default;
+    display: inline-block;
   }
 
   .move-history-item.in-repertoire {
