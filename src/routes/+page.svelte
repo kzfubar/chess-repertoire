@@ -37,6 +37,7 @@
   let showRepertoireModal = false;
   let saveStatus = '';
   let isLoading = false;
+  let selectedNode = null;
   
   onMount(async () => {
     const { Chess } = await import('chess.js');
@@ -540,6 +541,188 @@
     };
   }
 
+  function buildPositionGraph() {
+    const nodes = new Map(); // fen -> node
+    const edges = []; // array of edges
+    
+    // Helper function to normalize FEN (remove last two numbers)
+    function normalizeFen(fen) {
+      const parts = fen.split(' ');
+      return parts.slice(0, 4).join(' '); // Remove move counter and halfmove clock
+    }
+    
+    // Add root node
+    const rootFen = normalizeFen(moveTree.fen);
+    nodes.set(rootFen, {
+      id: rootFen,
+      fen: rootFen,
+      fullFen: moveTree.fen,
+      isRoot: true,
+      isCurrent: false,
+      moves: []
+    });
+    
+    // Recursive function to build graph
+    function addNodeToGraph(node, parentFen = null, path = []) {
+      if (!node.moves) return;
+      
+      node.moves.forEach((move, index) => {
+        const currentPath = [...path, index];
+        const moveFen = normalizeFen(move.fen);
+        
+        // Create or get the target node
+        if (!nodes.has(moveFen)) {
+          nodes.set(moveFen, {
+            id: moveFen,
+            fen: moveFen,
+            fullFen: move.fen,
+            isRoot: false,
+            isCurrent: false,
+            moves: []
+          });
+        }
+        
+        const targetNode = nodes.get(moveFen);
+        
+        // Add the move to the target node's moves list
+        targetNode.moves.push({
+          ...move,
+          path: currentPath,
+          fromFen: parentFen || rootFen
+        });
+        
+        // Add edge
+        edges.push({
+          from: parentFen || rootFen,
+          to: moveFen,
+          move: move,
+          path: currentPath
+        });
+        
+        // Recursively process child moves
+        addNodeToGraph(move, moveFen, currentPath);
+      });
+    }
+    
+    // Build the graph starting from root
+    addNodeToGraph(moveTree);
+    
+    // Mark current position
+    const currentFen = normalizeFen(fen);
+    if (nodes.has(currentFen)) {
+      nodes.get(currentFen).isCurrent = true;
+    }
+    
+    // Calculate node positions using a simple layout algorithm
+    const nodeArray = Array.from(nodes.values());
+    const positions = calculateNodePositions(nodeArray, edges);
+    
+    // Add positions to nodes
+    nodeArray.forEach((node, index) => {
+      node.x = positions[index].x;
+      node.y = positions[index].y;
+    });
+    
+    return {
+      nodes: nodeArray,
+      edges: edges
+    };
+  }
+
+  function calculateNodePositions(nodes, edges) {
+    const positions = [];
+    const width = 800;
+    const height = 500;
+    const nodeRadius = 25;
+    const levelHeight = 100;
+    const nodeSpacing = 150;
+    
+    // Build adjacency list
+    const adjacency = new Map();
+    const children = new Map();
+    
+    nodes.forEach(node => {
+      adjacency.set(node.fen, []);
+      children.set(node.fen, []);
+    });
+    
+    edges.forEach(edge => {
+      adjacency.get(edge.from).push(edge.to);
+      children.get(edge.from).push(edge.to);
+    });
+    
+    // Find root
+    const root = nodes.find(node => node.isRoot);
+    if (!root) return positions;
+    
+    // Calculate subtree sizes and positions recursively
+    const subtreeSizes = new Map();
+    const nodePositions = new Map();
+    
+    function calculateSubtreeSize(nodeFen) {
+      if (subtreeSizes.has(nodeFen)) return subtreeSizes.get(nodeFen);
+      
+      const childNodes = children.get(nodeFen) || [];
+      if (childNodes.length === 0) {
+        subtreeSizes.set(nodeFen, 1);
+        return 1;
+      }
+      
+      let totalSize = 0;
+      childNodes.forEach(childFen => {
+        totalSize += calculateSubtreeSize(childFen);
+      });
+      
+      subtreeSizes.set(nodeFen, Math.max(1, totalSize));
+      return subtreeSizes.get(nodeFen);
+    }
+    
+    function positionNode(nodeFen, x, y, availableWidth) {
+      const node = nodes.find(n => n.fen === nodeFen);
+      if (!node) return;
+      
+      nodePositions.set(nodeFen, { x, y });
+      
+      const childNodes = children.get(nodeFen) || [];
+      if (childNodes.length === 0) return;
+      
+      const totalChildSize = childNodes.reduce((sum, child) => sum + calculateSubtreeSize(child), 0);
+      let currentX = x - (availableWidth / 2);
+      
+      childNodes.forEach(childFen => {
+        const childSize = calculateSubtreeSize(childFen);
+        const childWidth = (childSize / totalChildSize) * availableWidth;
+        const childX = currentX + (childWidth / 2);
+        
+        positionNode(childFen, childX, y + levelHeight, childWidth);
+        currentX += childWidth;
+      });
+    }
+    
+    // Calculate all subtree sizes first
+    calculateSubtreeSize(root.fen);
+    
+    // Position the tree starting from root
+    positionNode(root.fen, width / 2, 50, width - 100);
+    
+    // Convert to array format
+    nodes.forEach(node => {
+      const pos = nodePositions.get(node.fen);
+      if (pos) {
+        positions.push(pos);
+      } else {
+        // Fallback for nodes not in the tree
+        positions.push({ x: 100, y: 100 });
+      }
+    });
+    
+    return positions;
+  }
+
+  function selectNode(node) {
+    selectedNode = node;
+  }
+
   function renderMoveTree(node, depth = 0, path = []) {
     const result = [];
     if (node.moves && node.moves.length > 0) {
@@ -799,55 +982,91 @@
         
         <div class="modal-body">
           <div class="repertoire-tree">
-            <h3>Move Tree</h3>
+            <h3>Position Graph</h3>
             {#if !selectedRepertoireId}
               <p class="empty-repertoire">No repertoire selected. Create a new repertoire to get started.</p>
             {:else if !moveTree.moves || moveTree.moves.length === 0}
               <p class="empty-repertoire">No moves in this repertoire yet.</p>
             {:else}
-              <div class="move-tree-container">
-                {#each renderMoveTree(moveTree) as treeNode}
-                  <div class="move-tree-item" style="margin-left: {treeNode.depth * 20}px;">
-                    <div class="move-item {JSON.stringify(currentPath) === JSON.stringify(treeNode.path) ? 'selected' : ''}" on:click={() => navigateToMove(treeNode.path)}>
-                      <span class="move-number">{treeNode.index + 1}.</span>
-                      <span class="move-san">{treeNode.move.san}</span>
-                      {#if treeNode.move.notes}
-                        <span class="move-notes">({treeNode.move.notes})</span>
+              {@const graph = buildPositionGraph()}
+              <div class="position-graph-container">
+                <svg class="graph-svg" width="100%" height="600" viewBox="0 0 800 600">
+                  <!-- Edges -->
+                  {#each graph.edges as edge}
+                    {@const fromNode = graph.nodes.find(n => n.fen === edge.from)}
+                    {@const toNode = graph.nodes.find(n => n.fen === edge.to)}
+                    {#if fromNode && toNode}
+                      <line 
+                        x1="{fromNode.x}" y1="{fromNode.y}" 
+                        x2="{toNode.x}" y2="{toNode.y}" 
+                        class="graph-edge"
+                        data-from="{edge.from}" 
+                        data-to="{edge.to}"
+                      />
+                      <!-- Edge label -->
+                      <text 
+                        x="{(fromNode.x + toNode.x) / 2}" 
+                        y="{(fromNode.y + toNode.y) / 2 - 5}" 
+                        class="edge-label"
+                        text-anchor="middle"
+                      >
+                        {edge.move.san}
+                      </text>
+                    {/if}
+                  {/each}
+                  
+                  <!-- Nodes -->
+                  {#each graph.nodes as node, i}
+                    <g class="position-node {node.isRoot ? 'root-node' : ''} {node.isCurrent ? 'current-node' : ''}" 
+                       data-fen="{node.fen}"
+                       transform="translate({node.x}, {node.y})"
+                       on:click={() => selectNode(node)}>
+                      <circle cx="0" cy="0" r="20" class="node-circle" />
+                      <text x="0" y="0" class="node-label" text-anchor="middle" dy="0.35em">
+                        {node.isRoot ? 'S' : i + 1}
+                      </text>
+                      {#if node.isCurrent}
+                        <circle cx="0" cy="0" r="25" class="current-ring" />
                       {/if}
-                      <div class="move-actions">
-                        <button 
-                          class="btn btn-small btn-danger" 
-                          on:click|stopPropagation={() => deleteVariation(treeNode.path)}
-                          title="Delete this variation"
-                        >
-                          ×
-                        </button>
-                      </div>
-                    </div>
-                    {#if treeNode.children && treeNode.children.length > 0}
-                      {#each treeNode.children as childNode}
-                        <div class="move-tree-item" style="margin-left: 20px;">
-                          <div class="move-item variation {JSON.stringify(currentPath) === JSON.stringify(childNode.path) ? 'selected' : ''}" on:click={() => navigateToMove(childNode.path)}>
-                            <span class="move-number">({childNode.index + 1})</span>
-                            <span class="move-san">{childNode.move.san}</span>
-                            {#if childNode.move.notes}
-                              <span class="move-notes">({childNode.move.notes})</span>
-                            {/if}
-                            <div class="move-actions">
-                              <button 
-                                class="btn btn-small btn-danger" 
-                                on:click|stopPropagation={() => deleteVariation(childNode.path)}
-                                title="Delete this variation"
-                              >
-                                ×
-                              </button>
+                    </g>
+                  {/each}
+                </svg>
+                
+                <!-- Node details panel -->
+                <div class="node-details-panel">
+                  <h4>Position Details</h4>
+                  <div class="selected-node-info">
+                    {#if selectedNode}
+                      <p class="selected-fen">{selectedNode.fen}</p>
+                      {#if selectedNode.moves && selectedNode.moves.length > 0}
+                        <div class="selected-moves">
+                          <h5>Moves from this position:</h5>
+                          {#each selectedNode.moves as moveData}
+                            <div class="graph-move-item" on:click={() => navigateToMove(moveData.path)}>
+                              <span class="move-san">{moveData.san}</span>
+                              {#if moveData.notes}
+                                <span class="move-notes">({moveData.notes})</span>
+                              {/if}
+                              <div class="move-actions">
+                                <button 
+                                  class="btn btn-small btn-danger" 
+                                  on:click|stopPropagation={() => deleteVariation(moveData.path)}
+                                  title="Delete this variation"
+                                >
+                                  ×
+                                </button>
+                              </div>
                             </div>
-                          </div>
+                          {/each}
                         </div>
-                      {/each}
+                      {:else}
+                        <p>No moves from this position</p>
+                      {/if}
+                    {:else}
+                      <p class="selected-fen">Click a node to see details</p>
                     {/if}
                   </div>
-                {/each}
+                </div>
               </div>
             {/if}
           </div>
@@ -1397,6 +1616,134 @@
     font-style: italic;
     text-align: center;
     padding: 20px;
+  }
+
+  .position-graph-container {
+    display: flex;
+    gap: 20px;
+    height: 600px;
+  }
+
+  .graph-svg {
+    flex: 1;
+    border: 1px solid #dee2e6;
+    border-radius: 8px;
+    background: #f8f9fa;
+  }
+
+  .graph-edge {
+    stroke: #6c757d;
+    stroke-width: 2;
+    fill: none;
+  }
+
+  .edge-label {
+    font-size: 12px;
+    font-weight: bold;
+    fill: #495057;
+    pointer-events: none;
+  }
+
+  .position-node {
+    cursor: pointer;
+  }
+
+  .node-circle {
+    fill: #e9ecef;
+    stroke: #6c757d;
+    stroke-width: 2;
+  }
+
+  .position-node.root-node .node-circle {
+    fill: #d4edda;
+    stroke: #28a745;
+  }
+
+  .position-node.current-node .node-circle {
+    fill: #e3f2fd;
+    stroke: #007bff;
+  }
+
+  .current-ring {
+    fill: none;
+    stroke: #007bff;
+    stroke-width: 3;
+    stroke-dasharray: 5,5;
+  }
+
+  .node-label {
+    font-size: 14px;
+    font-weight: bold;
+    fill: #495057;
+    pointer-events: none;
+  }
+
+  .position-node.root-node .node-label {
+    fill: #155724;
+  }
+
+  .position-node.current-node .node-label {
+    fill: #007bff;
+  }
+
+  .node-details-panel {
+    width: 300px;
+    background: white;
+    border: 1px solid #dee2e6;
+    border-radius: 8px;
+    padding: 15px;
+    overflow-y: auto;
+  }
+
+  .node-details-panel h4 {
+    margin: 0 0 15px 0;
+    color: #333;
+  }
+
+  .selected-fen {
+    font-family: monospace;
+    font-size: 12px;
+    color: #6c757d;
+    word-break: break-all;
+    margin-bottom: 15px;
+    padding: 8px;
+    background: #f8f9fa;
+    border-radius: 4px;
+  }
+
+  .selected-moves h5 {
+    margin: 0 0 10px 0;
+    color: #495057;
+  }
+
+  .graph-move-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    background: #f8f9fa;
+    border: 1px solid #dee2e6;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: background-color 0.2s;
+    margin-bottom: 6px;
+  }
+
+  .graph-move-item:hover {
+    background: #e9ecef;
+  }
+
+  .graph-move-item .move-san {
+    font-family: monospace;
+    font-size: 14px;
+    font-weight: bold;
+    color: #333;
+  }
+
+  .graph-move-item .move-notes {
+    font-size: 12px;
+    color: #666;
+    font-style: italic;
   }
 
   .move-tree-container {
