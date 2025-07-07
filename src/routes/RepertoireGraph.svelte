@@ -15,6 +15,11 @@
 
   let selectedNode = null;
   let positionBoard = null;
+  let svgElement = null;
+  let isDragging = false;
+  let lastMousePos = { x: 0, y: 0 };
+  let transform = { x: 0, y: 0, scale: 1 };
+  let viewBox = { x: 0, y: 0, width: 800, height: 600 };
 
   const dispatch = createEventDispatcher();
 
@@ -43,6 +48,15 @@
       // Update the position board after selecting the node
       setTimeout(() => updatePositionBoard(), 100);
     }
+
+    // Add global mouse event listeners for dragging
+    document.addEventListener('mouseup', handleMouseUp);
+    document.addEventListener('mouseleave', handleMouseUp);
+
+    return () => {
+      document.removeEventListener('mouseup', handleMouseUp);
+      document.removeEventListener('mouseleave', handleMouseUp);
+    };
   });
 
   function buildPositionGraph() {
@@ -213,7 +227,7 @@
     const maxLevel = Math.max(...nodesByLevel.keys());
     
     nodesByLevel.forEach((levelNodes, level) => {
-      const y = 20 + (level * rowHeight) + (rowHeight / 2); // Center vertically in row, start closer to top
+      const y = (level * rowHeight) + (rowHeight / 2); // Start at 0, center in row
       const totalWidth = (levelNodes.length - 1) * nodeSpacing;
       const startX = (width - totalWidth) / 2;
       
@@ -231,7 +245,7 @@
       const nodeIndex = levelNodes.findIndex(n => n.fen === node.fen);
       
       if (nodeIndex !== -1) {
-        const y = 20 + (level * rowHeight) + (rowHeight / 2); // Center vertically in row, start closer to top
+        const y = (level * rowHeight) + (rowHeight / 2); // Start at 0, center in row
         const totalWidth = (levelNodes.length - 1) * nodeSpacing;
         const startX = (width - totalWidth) / 2;
         const x = startX + (nodeIndex * nodeSpacing);
@@ -313,12 +327,114 @@
     dispatch('navigateToFen', { fen });
   }
 
+  function handleMouseDown(event) {
+    if (event.button === 0) { // Left mouse button only
+      isDragging = true;
+      lastMousePos = { x: event.clientX, y: event.clientY };
+      event.preventDefault();
+    }
+  }
+
+  function handleMouseMove(event) {
+    if (isDragging) {
+      const deltaX = event.clientX - lastMousePos.x;
+      const deltaY = event.clientY - lastMousePos.y;
+      
+      transform.x += deltaX / transform.scale;
+      transform.y += deltaY / transform.scale;
+      
+      lastMousePos = { x: event.clientX, y: event.clientY };
+      updateViewBox();
+      event.preventDefault();
+    }
+  }
+
+  function handleMouseUp() {
+    isDragging = false;
+  }
+
+  function handleWheel(event) {
+    event.preventDefault();
+    
+    const rect = svgElement.getBoundingClientRect();
+    const mouseX = event.clientX - rect.left;
+    const mouseY = event.clientY - rect.top;
+    
+    // Convert mouse position to SVG coordinates
+    const svgX = (mouseX - transform.x) / transform.scale;
+    const svgY = (mouseY - transform.y) / transform.scale;
+    
+    // Calculate zoom factor (reduced to 20% of original speed)
+    const zoomFactor = event.deltaY > 0 ? 0.98 : 1.02;
+    const newScale = Math.max(0.1, Math.min(5, transform.scale * zoomFactor));
+    
+    // Adjust transform to zoom towards mouse position
+    transform.x = mouseX - svgX * newScale;
+    transform.y = mouseY - svgY * newScale;
+    transform.scale = newScale;
+    
+    updateViewBox();
+  }
+
+  function updateViewBox() {
+    if (svgElement) {
+      const rect = svgElement.getBoundingClientRect();
+      viewBox.x = -transform.x / transform.scale;
+      viewBox.y = -transform.y / transform.scale;
+      viewBox.width = rect.width / transform.scale;
+      viewBox.height = rect.height / transform.scale;
+      
+      svgElement.setAttribute('viewBox', `${viewBox.x} ${viewBox.y} ${viewBox.width} ${viewBox.height}`);
+    }
+  }
+
+  function resetZoom() {
+    transform = { x: 0, y: 0, scale: 1 };
+    viewBox = { x: 0, y: 0, width: 800, height: 600 };
+    updateViewBox();
+  }
+
+  // Touch events for mobile
+  let touchStart = null;
+  let initialTransform = null;
+
+  function handleTouchStart(event) {
+    if (event.touches.length === 1) {
+      touchStart = {
+        x: event.touches[0].clientX,
+        y: event.touches[0].clientY
+      };
+      initialTransform = { ...transform };
+    }
+  }
+
+  function handleTouchMove(event) {
+    if (event.touches.length === 1 && touchStart && initialTransform) {
+      const deltaX = event.touches[0].clientX - touchStart.x;
+      const deltaY = event.touches[0].clientY - touchStart.y;
+      
+      transform.x = initialTransform.x + deltaX;
+      transform.y = initialTransform.y + deltaY;
+      
+      updateViewBox();
+      event.preventDefault();
+    }
+  }
+
+  function handleTouchEnd() {
+    touchStart = null;
+    initialTransform = null;
+  }
+
   // Clean up chessground instance on component destroy
   import { onDestroy } from 'svelte';
   onDestroy(() => {
     if (positionBoard) {
       positionBoard.destroy();
     }
+    // Clean up global event listeners
+    document.removeEventListener('mouseup', handleMouseUp);
+    document.removeEventListener('mouseleave', handleMouseUp);
   });
 </script>
 
@@ -339,7 +455,25 @@
         {:else}
           {@const graph = buildPositionGraph()}
           <div class="position-graph-container">
-            <svg class="graph-svg" width="100%" height="600" viewBox="0 0 800 600">
+            <div class="graph-controls">
+              <button class="btn btn-small btn-secondary" on:click={resetZoom} title="Reset zoom and pan">
+                Reset View
+              </button>
+            </div>
+            <svg 
+              bind:this={svgElement}
+              class="graph-svg" 
+              width="100%" 
+              height="600" 
+              viewBox="0 0 800 600" 
+              on:mousedown={handleMouseDown} 
+              on:mousemove={handleMouseMove} 
+              on:mouseup={handleMouseUp} 
+              on:wheel={handleWheel} 
+              on:touchstart={handleTouchStart} 
+              on:touchmove={handleTouchMove} 
+              on:touchend={handleTouchEnd}
+            >
               <!-- Background rows for turns -->
               {#if graph.nodes.length > 0}
                 {@const maxLevel = Math.max(...graph.nodes.map(n => getNodeLevel(n, graph.edges)))}
@@ -347,7 +481,7 @@
                   {@const isWhiteTurn = level % 2 === 0}
                   <rect 
                     x="0" 
-                    y="{15 + level * 80}" 
+                    y="{level * 80}"
                     width="800" 
                     height="80" 
                     class="turn-row {isWhiteTurn ? 'white-turn' : 'black-turn'}"
@@ -355,7 +489,7 @@
                   />
                   <text 
                     x="10" 
-                    y="{55 + level * 80}" 
+                    y="{40 + level * 80}"
                     class="turn-label {isWhiteTurn ? 'white-turn-text' : 'black-turn-text'}"
                     font-size="14"
                     font-weight="bold"
@@ -394,7 +528,11 @@
                 <g class="position-node {node.isRoot ? 'root-node' : ''} {node.isCurrent ? 'current-node' : ''}" 
                    data-fen="{node.fen}"
                    transform="translate({node.x}, {node.y})"
-                   on:click={() => selectNode(node)}>
+                   on:click={(e) => {
+                     if (!isDragging) {
+                       selectNode(node);
+                     }
+                   }}>
                   <circle cx="0" cy="0" r="20" class="node-circle" />
                   <text x="0" y="0" class="node-label" text-anchor="middle" dy="0.35em">
                     {node.isRoot ? 'S' : i + 1}
@@ -550,6 +688,14 @@
     display: flex;
     gap: 20px;
     height: 600px;
+    position: relative;
+  }
+
+  .graph-controls {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    z-index: 10;
   }
 
   .graph-svg {
@@ -557,6 +703,15 @@
     border: 1px solid #DEB887;
     border-radius: 8px;
     background: #FAEBD7;
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+    -moz-user-select: none;
+    -ms-user-select: none;
+  }
+
+  .graph-svg:active {
+    cursor: grabbing;
   }
 
   .turn-row {
