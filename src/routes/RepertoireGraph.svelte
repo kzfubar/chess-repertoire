@@ -38,7 +38,7 @@
   let board = null;
   let boardElement;
   let currentBoardFen = 'start';
-
+  let interactionSetup = false;
   // Watch for changes in the repertoireGraph prop
   $: if (repertoireGraph && Object.keys(repertoireGraph.nodes || {}).length > 0) {
     console.log('RepertoireGraph prop changed, reprocessing data');
@@ -51,9 +51,13 @@
   onMount(() => {
     console.log('RepertoireGraph mounted, repertoireGraph:', repertoireGraph);
     processGraphData();
-    setupGraphInteraction();
     initializeBoard();
   });
+
+  // Set up graph interaction when graphContainer is available
+  $: if (graphContainer) {
+    setupGraphInteraction();
+  }
 
   function processGraphData() {
     console.log('Processing graph data:', repertoireGraph);
@@ -136,7 +140,8 @@
   }
 
   function setupGraphInteraction() {
-    if (!graphContainer) return;
+    if (!graphContainer || interactionSetup) return;
+    interactionSetup = true;
 
     // Mouse wheel zoom
     graphContainer.addEventListener('wheel', (e) => {
@@ -148,10 +153,18 @@
 
     // Pan with mouse drag
     graphContainer.addEventListener('mousedown', (e) => {
-      if (e.target === graphContainer) {
+      // Allow dragging from any part of the graph container
+      // Check if we're clicking on the container itself or its direct children
+      if (e.target === graphContainer || 
+          e.target.classList.contains('graph-container-inner') || 
+          e.target.classList.contains('edges-layer') ||
+          e.target.tagName === 'svg' ||
+          e.target.tagName === 'line' ||
+          e.target.tagName === 'text') {
         isDragging = true;
         lastMousePos = { x: e.clientX, y: e.clientY };
         graphContainer.style.cursor = 'grabbing';
+        e.preventDefault();
       }
     });
 
@@ -175,10 +188,39 @@
   }
 
   function updateTransform() {
-    if (graphContainer) {
-      graphContainer.style.transform = `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`;
+  if (!graphContainer) return;
+
+  // Apply pan/zoom directly to the inner container (graphContainer is already .graph-container-inner)
+  graphContainer.style.transform = `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`;
+
+  // Keep absolute positions in model space (unchanged by pan/zoom)
+  graphData.nodes.forEach(node => {
+    const nodeElement = nodeElements.get(node.id);
+    if (nodeElement) {
+      nodeElement.style.left = `${node.x}px`;
+      nodeElement.style.top = `${node.y}px`;
     }
-  }
+  });
+
+  graphData.edges.forEach(edge => {
+    const edgeElement = edgeElements.get(edge.id);
+    if (edgeElement) {
+      const sourceNode = graphData.nodes.find(n => n.id === edge.source);
+      const targetNode = graphData.nodes.find(n => n.id === edge.target);
+      if (sourceNode && targetNode) {
+        edgeElement.setAttribute('x1', sourceNode.x);
+        edgeElement.setAttribute('y1', sourceNode.y);
+        edgeElement.setAttribute('x2', targetNode.x);
+        edgeElement.setAttribute('y2', targetNode.y);
+        const labelElement = edgeElement.nextElementSibling;
+        if (labelElement && labelElement.tagName === 'text') {
+          labelElement.setAttribute('x', (sourceNode.x + targetNode.x) / 2);
+          labelElement.setAttribute('y', (sourceNode.y + targetNode.y) / 2);
+        }
+      }
+    }
+  });
+}
 
   function initializeBoard() {
     if (board) {
@@ -265,6 +307,23 @@
     
     updateTransform();
   }
+
+  // Action functions for registering DOM elements
+  function registerNode(nodeId) {
+    return function(nodeElement) {
+      if (nodeElement) {
+        nodeElements.set(nodeId, nodeElement);
+      }
+    };
+  }
+
+  function registerEdge(edgeId) {
+    return function(edgeElement) {
+      if (edgeElement) {
+        edgeElements.set(edgeId, edgeElement);
+      }
+    };
+  }
 </script>
 
 <div class="repertoire-graph-modal">
@@ -294,15 +353,15 @@
             <div 
               bind:this={graphContainer} 
               class="graph-container-inner"
-              style="cursor: grab;"
             >
               <!-- Edges (lines between nodes) -->
-              <svg class="edges-layer" width="100%" height="100%" style="position: absolute; top: 0; left: 0;">
+              <svg class="edges-layer" width="100%" height="100%" style="position: absolute; top: 0; left: 0; pointer-events: none;">
                 {#each graphData.edges as edge}
                   {@const sourceNode = graphData.nodes.find(n => n.id === edge.source)}
                   {@const targetNode = graphData.nodes.find(n => n.id === edge.target)}
                   {#if sourceNode && targetNode}
                     <line
+                      use:registerEdge={edge.id}
                       x1={sourceNode.x}
                       y1={sourceNode.y}
                       x2={targetNode.x}
@@ -334,6 +393,7 @@
               <!-- Nodes (chess positions) -->
               {#each graphData.nodes as node}
                 <div
+                  use:registerNode={node.id}
                   class="graph-node"
                   class:root={node.isRoot}
                   class:current={node.fen === currentFen}
@@ -347,6 +407,7 @@
                   "
                   on:click={() => selectNode(node)}
                   on:dblclick={() => navigateToNode(node)}
+                  on:mousedown={(e) => e.stopPropagation()}
                 >
                   {#if node.isRoot}
                     <span class="node-label">Start</span>
@@ -457,6 +518,7 @@
     border-radius: 8px;
     overflow: hidden;
     height: 500px;
+    cursor: grab;
   }
 
   .graph-container-inner {
@@ -464,6 +526,8 @@
     width: 100%;
     height: 100%;
     transform-origin: 0 0;
+    cursor: grab;
+    will-change: transform;
   }
 
   .edges-layer {
@@ -471,6 +535,9 @@
     top: 0;
     left: 0;
     pointer-events: none;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
   }
 
   .graph-node {
@@ -484,6 +551,8 @@
     transition: all 0.2s ease;
     transform: translate(-50%, -50%);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+    z-index: 2;
+    pointer-events: auto;
   }
 
   .graph-node:hover {
