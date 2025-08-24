@@ -8,9 +8,8 @@
 
   export let repertoireGraph = { 
     nodes: {
-      'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1': {
-        fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-        isRoot: true,
+      'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq': {
+        fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq',
         notes: 'Starting position'
       }
     }, 
@@ -18,8 +17,6 @@
   };
   export let currentFen = 'start';
   export let repertoireName = '';
-  export let repertoireNotes = '';
-  export let selectedRepertoireId = null;
   export let onSaveRepertoire = () => {};
   export let onClose = () => {};
 
@@ -68,9 +65,8 @@
       // Don't modify the prop directly, just use default data for processing
       const defaultData = {
         nodes: {
-          'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1': {
-            fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-            isRoot: true,
+          'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq': {
+            fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq',
             notes: 'Starting position'
           }
         },
@@ -81,7 +77,6 @@
       const nodes = Object.entries(defaultData.nodes).map(([fen, nodeData]) => ({
         id: fen,
         fen: fen,
-        isRoot: nodeData.isRoot,
         notes: nodeData.notes || '',
         x: Math.random() * 600 + 100,
         y: Math.random() * 400 + 100
@@ -102,7 +97,6 @@
       const nodes = Object.entries(repertoireGraph.nodes).map(([fen, nodeData]) => ({
         id: fen,
         fen: fen,
-        isRoot: nodeData.isRoot,
         notes: nodeData.notes || '',
         x: Math.random() * 600 + 100, // Random initial positions
         y: Math.random() * 400 + 100
@@ -123,16 +117,17 @@
     console.log('Processed graph data:', graphData);
     console.log('Nodes count:', graphData.nodes.length, 'Edges count:', graphData.edges.length);
     
-    // Position root node at center
-    const rootNode = graphData.nodes.find(n => n.isRoot);
-    if (rootNode) {
-      rootNode.x = 300;
-      rootNode.y = 200;
-      console.log('Positioned root node at center');
+    // Position starting position node at center
+    const startingPosition = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq';
+    const startNode = graphData.nodes.find(n => n.fen === startingPosition);
+    if (startNode) {
+      startNode.x = 300;
+      startNode.y = 200;
+      console.log('Positioned starting position node at center');
     }
     
-    // If no root node, position first node at center
-    if (graphData.nodes.length > 0 && !rootNode) {
+    // If no starting position node, position first node at center
+    if (graphData.nodes.length > 0 && !startNode) {
       graphData.nodes[0].x = 300;
       graphData.nodes[0].y = 200;
       console.log('Positioned first node at center');
@@ -258,13 +253,15 @@
   }
 
   function getNodeColor(node) {
-    if (node.isRoot) return '#8FBC8F';
+    const startingPosition = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq';
+    if (node.fen === startingPosition) return '#8FBC8F';
     if (node.fen === currentFen) return '#FFD700';
     return '#DEB887';
   }
 
   function getNodeSize(node) {
-    if (node.isRoot) return 60;
+    const startingPosition = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq';
+    if (node.fen === startingPosition) return 60;
     if (node.fen === currentFen) return 50;
     return 40;
   }
@@ -395,7 +392,7 @@
                 <div
                   use:registerNode={node.id}
                   class="graph-node"
-                  class:root={node.isRoot}
+                  class:root={node.fen === 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq'}
                   class:current={node.fen === currentFen}
                   class:selected={selectedNode === node}
                   style="
@@ -409,7 +406,7 @@
                   on:dblclick={() => navigateToNode(node)}
                   on:mousedown={(e) => e.stopPropagation()}
                 >
-                  {#if node.isRoot}
+                  {#if node.fen === 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq'}
                     <span class="node-label">Start</span>
                   {:else}
                     <span class="node-label">{node.fen.split(' ')[0].substring(0, 8)}...</span>

@@ -23,9 +23,8 @@
   // New graph-based structure
   let repertoireGraph = {
     nodes: {
-      'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1': {
-        fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-        isRoot: true,
+      'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq': {
+        fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq',
         notes: 'Starting position'
       }
     },
@@ -180,29 +179,27 @@
   
   // Add a function to add moves directly to the graph
   function addMoveToGraph(from, to, san) {
-    // Normalize FENs
-    const fromFen = fen === 'start' 
-      ? 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
-      : fen.split(' ').slice(0, 4).join(' ');
+          // Normalize FENs
+      const fromFen = fen === 'start' 
+        ? 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq'
+        : fen.split(' ').slice(0, 4).join(' ');
+      
+      const toFen = fen.split(' ').slice(0, 4).join(' ');
     
-    const toFen = fen.split(' ').slice(0, 4).join(' ');
-    
-    // Add nodes if they don't exist
-    if (!repertoireGraph.nodes[fromFen]) {
-      repertoireGraph.nodes[fromFen] = {
-        fen: fromFen,
-        isRoot: fromFen === 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-        notes: ''
-      };
-    }
-    
-    if (!repertoireGraph.nodes[toFen]) {
-      repertoireGraph.nodes[toFen] = {
-        fen: toFen,
-        isRoot: false,
-        notes: ''
-      };
-    }
+          // Add nodes if they don't exist
+      if (!repertoireGraph.nodes[fromFen]) {
+        repertoireGraph.nodes[fromFen] = {
+          fen: fromFen,
+          notes: ''
+        };
+      }
+      
+      if (!repertoireGraph.nodes[toFen]) {
+        repertoireGraph.nodes[toFen] = {
+          fen: toFen,
+          notes: ''
+        };
+      }
     
     // Add edge
     const edge = {
@@ -451,9 +448,8 @@
       moveTree = { fen: 'start', moves: [] };
       repertoireGraph = {
         nodes: {
-          'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1': {
-            fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-            isRoot: true,
+          'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq': {
+            fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq',
             notes: ''
           }
         },
@@ -492,9 +488,8 @@
             moveTree = { fen: 'start', moves: [] };
             repertoireGraph = {
               nodes: {
-                'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1': {
-                  fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-                  isRoot: true,
+                'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq': {
+                  fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq',
                   notes: ''
                 }
               },
@@ -510,9 +505,8 @@
           moveTree = { fen: 'start', moves: [] };
           repertoireGraph = {
             nodes: {
-              'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1': {
-                fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-                isRoot: true,
+              'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq': {
+                fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq',
                 notes: ''
               }
             },
@@ -525,9 +519,8 @@
         moveTree = { fen: 'start', moves: [] };
         repertoireGraph = {
           nodes: {
-            'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1': {
-              fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-              isRoot: true,
+            'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq': {
+              fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq',
               notes: ''
             }
           },
@@ -566,9 +559,8 @@
       notes: '',
       graph: {
         nodes: {
-          'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1': {
-            fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-            isRoot: true,
+          'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq': {
+            fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq',
             notes: ''
           }
         },
@@ -678,9 +670,8 @@
             moveTree = { fen: 'start', moves: [] };
             repertoireGraph = {
               nodes: {
-                'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1': {
-                  fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-                  isRoot: true,
+                'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq': {
+                  fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq',
                   notes: ''
                 }
               },
@@ -728,9 +719,8 @@
         moveTree = { fen: 'start', moves: [] };
         repertoireGraph = {
           nodes: {
-            'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1': {
-              fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-              isRoot: true,
+            'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq': {
+              fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq',
               notes: ''
             }
           },
@@ -762,7 +752,7 @@
   async function fetchLichessOpening() {
     try {
       // Convert 'start' to the actual starting position FEN
-      const fenToSend = fen === 'start' ? 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1' : fen;
+      const fenToSend = fen === 'start' ? 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq' : fen;
       const response = await fetch(`https://explorer.lichess.ovh/lichess?fen=${encodeURIComponent(fenToSend)}`);
       if (response.ok) {
         openingData = await response.json();
@@ -914,7 +904,7 @@
     // Helper function to normalize FEN (remove last two numbers)
     function normalizeFen(fen) {
       if (fen === 'start') {
-        return 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+        return 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq';
       }
       const parts = fen.split(' ');
       return parts.slice(0, 4).join(' '); // Remove move counter and halfmove clock
@@ -924,7 +914,6 @@
     const rootFen = normalizeFen(tree.fen);
     nodes[rootFen] = {
       fen: rootFen,
-      isRoot: true,
       notes: tree.notes || ''
     };
     
@@ -939,7 +928,6 @@
         if (!nodes[moveFen]) {
           nodes[moveFen] = {
             fen: moveFen,
-            isRoot: false,
             notes: move.notes || ''
           };
         }
@@ -969,8 +957,9 @@
       return { fen: 'start', moves: [] };
     }
     
-    // Find root node
-    const rootFen = Object.keys(graph.nodes).find(fen => graph.nodes[fen].isRoot) || 
+    // Find starting position node
+    const startingPosition = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq';
+    const rootFen = Object.keys(graph.nodes).find(fen => graph.nodes[fen].fen === startingPosition) || 
                    Object.keys(graph.nodes)[0];
     
     if (!rootFen) return { fen: 'start', moves: [] };
@@ -1077,8 +1066,9 @@
       return false;
     }
     
-    // Check from root node
-    const rootFen = Object.keys(graph.nodes).find(fen => graph.nodes[fen].isRoot) || 
+    // Check from starting position node
+    const startingPosition = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq';
+    const rootFen = Object.keys(graph.nodes).find(fen => graph.nodes[fen].fen === startingPosition) || 
                    Object.keys(graph.nodes)[0];
     
     return !hasCycle(rootFen);
