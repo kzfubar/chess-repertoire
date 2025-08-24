@@ -622,8 +622,8 @@
   .modal-content {
     background: white;
     border-radius: 8px;
-    width: 80%;
-    max-width: 800px;
+    width: 95%;
+    max-width: 1400px;
     max-height: 90%;
     display: flex;
     flex-direction: column;
