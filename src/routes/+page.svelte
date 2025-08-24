@@ -20,6 +20,19 @@
   let hoveredMove = null;
   let openingData = null;
   
+  // New graph-based structure
+  let repertoireGraph = {
+    nodes: {
+      'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1': {
+        fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+        isRoot: true,
+        notes: 'Starting position'
+      }
+    },
+    edges: []
+  };
+  
+  // Keep moveTree for backward compatibility during transition
   let moveTree = {
     id: 'root',
     fen: 'start',
@@ -94,7 +107,9 @@
     const move = chess.move({ from: orig, to: dest, promotion: 'q' });
     if (move) {
       fen = chess.fen();
+      // Add move to both tree and graph for backward compatibility
       addMoveToTree(orig, dest, move.san);
+      addMoveToGraph(orig, dest, move.san);
       selectedSquare = null;
       legalMoves = getLegalMoves();
       updateBoard();
@@ -149,6 +164,9 @@
     currentNode.moves.push(newMove);
     currentPath.push(currentNode.moves.length - 1);
     currentNode = newMove;
+    
+    // Update the graph representation
+    updateRepertoireGraph();
   
     fullMoveHistory = fullMoveHistory.slice(0, currentHistoryIndex + 1);
     fullMoveHistory.push({ 
@@ -158,6 +176,54 @@
       isRepertoireMove: false // This is a new move made during analysis
     });
     currentHistoryIndex = fullMoveHistory.length - 1;
+  }
+  
+  // Add a function to add moves directly to the graph
+  function addMoveToGraph(from, to, san) {
+    // Normalize FENs
+    const fromFen = fen === 'start' 
+      ? 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+      : fen.split(' ').slice(0, 4).join(' ');
+    
+    const toFen = fen.split(' ').slice(0, 4).join(' ');
+    
+    // Add nodes if they don't exist
+    if (!repertoireGraph.nodes[fromFen]) {
+      repertoireGraph.nodes[fromFen] = {
+        fen: fromFen,
+        isRoot: fromFen === 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+        notes: ''
+      };
+    }
+    
+    if (!repertoireGraph.nodes[toFen]) {
+      repertoireGraph.nodes[toFen] = {
+        fen: toFen,
+        isRoot: false,
+        notes: ''
+      };
+    }
+    
+    // Add edge
+    const edge = {
+      src: fromFen,
+      dst: toFen,
+      san: san,
+      uci: from + to,
+      notes: ''
+    };
+    
+    // Check if edge already exists
+    const edgeExists = repertoireGraph.edges.some(e => 
+      e.src === edge.src && e.dst === edge.dst && e.san === edge.san
+    );
+    
+    if (!edgeExists) {
+      repertoireGraph.edges.push(edge);
+    }
+    
+    // Update the tree representation for backward compatibility
+    updateMoveTree();
   }
   
   function updateBoard() {
@@ -297,11 +363,53 @@
       if (response.ok) {
         const loadedRepertoires = await response.json();
         if (Array.isArray(loadedRepertoires)) {
-          repertoires = loadedRepertoires;
+          // Filter out corrupted repertoires
+          const validRepertoires = loadedRepertoires.filter(repertoire => {
+            // Check if repertoire has basic required structure
+            if (!repertoire || !repertoire.id || !repertoire.name) {
+              console.warn('Filtering out repertoire with missing basic fields:', repertoire);
+              return false;
+            }
+            
+            // Check if graph data is valid (if present)
+            if (repertoire.graph) {
+              try {
+                if (!validateGraph(repertoire.graph)) {
+                  console.warn('Filtering out repertoire with invalid graph structure:', repertoire.id);
+                  return false;
+                }
+              } catch (error) {
+                console.warn('Error validating graph for repertoire:', repertoire.id, error);
+                return false;
+              }
+            }
+            
+            return true;
+          });
+          
+          repertoires = validRepertoires;
+          
           // Select the first available repertoire
           if (repertoires.length > 0 && !selectedRepertoireId) {
-            selectedRepertoireId = repertoires[0].id;
-            await onRepertoireChange();
+            try {
+              selectedRepertoireId = repertoires[0].id;
+              await onRepertoireChange();
+            } catch (error) {
+              console.error('Error loading first repertoire:', error);
+              // Try to load the next repertoire if available
+              if (repertoires.length > 1) {
+                try {
+                  selectedRepertoireId = repertoires[1].id;
+                  await onRepertoireChange();
+                } catch (secondError) {
+                  console.error('Error loading second repertoire:', secondError);
+                  // Reset to no selection if all fail
+                  selectedRepertoireId = null;
+                }
+              } else {
+                selectedRepertoireId = null;
+              }
+            }
           }
         } else {
           console.error('Invalid response format:', loadedRepertoires);
@@ -341,6 +449,16 @@
       repertoireName = '';
       repertoireNotes = '';
       moveTree = { fen: 'start', moves: [] };
+      repertoireGraph = {
+        nodes: {
+          'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1': {
+            fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+            isRoot: true,
+            notes: ''
+          }
+        },
+        edges: []
+      };
       fullMoveHistory = [];
       currentHistoryIndex = -1;
       currentPath = [];
@@ -360,8 +478,64 @@
       repertoireColor = selectedRepertoire.color;
       repertoireName = selectedRepertoire.name;
       repertoireNotes = selectedRepertoire.notes;
-      moveTree = selectedRepertoire.moveTree;
-      fullMoveHistory = selectedRepertoire.fullHistory;
+      
+      // Handle both old and new formats for backward compatibility
+      try {
+        if (selectedRepertoire.graph) {
+          // New graph format
+          repertoireGraph = selectedRepertoire.graph;
+          // Validate the graph before converting
+          if (validateGraph(repertoireGraph)) {
+            moveTree = graphToTree(repertoireGraph);
+          } else {
+            console.error('Invalid graph structure in repertoire, resetting to empty');
+            moveTree = { fen: 'start', moves: [] };
+            repertoireGraph = {
+              nodes: {
+                'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1': {
+                  fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+                  isRoot: true,
+                  notes: ''
+                }
+              },
+              edges: []
+            };
+          }
+        } else if (selectedRepertoire.moveTree) {
+          // Old tree format - convert to graph
+          moveTree = selectedRepertoire.moveTree;
+          repertoireGraph = treeToGraph(moveTree);
+        } else {
+          // No data - initialize empty
+          moveTree = { fen: 'start', moves: [] };
+          repertoireGraph = {
+            nodes: {
+              'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1': {
+                fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+                isRoot: true,
+                notes: ''
+              }
+            },
+            edges: []
+          };
+        }
+      } catch (error) {
+        console.error('Error converting repertoire data format:', error);
+        // Fallback to empty repertoire if conversion fails
+        moveTree = { fen: 'start', moves: [] };
+        repertoireGraph = {
+          nodes: {
+            'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1': {
+              fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+              isRoot: true,
+              notes: ''
+            }
+          },
+          edges: []
+        };
+      }
+      
+      fullMoveHistory = selectedRepertoire.fullHistory || [];
       
       // Mark all existing moves as repertoire moves
       fullMoveHistory = fullMoveHistory.map(entry => ({
@@ -390,7 +564,16 @@
       name: `New Repertoire ${repertoires.length + 1}`,
       color: 'white',
       notes: '',
-      moveTree: { fen: 'start', moves: [] },
+      graph: {
+        nodes: {
+          'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1': {
+            fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+            isRoot: true,
+            notes: ''
+          }
+        },
+        edges: []
+      },
       fullHistory: [],
       currentHistoryIndex: -1,
       currentPath: []
@@ -416,11 +599,11 @@
         isRepertoireMove: true
       }));
       
-      // Update the repertoire data
+      // Update the repertoire data - now using graph format
       selectedRepertoire.name = repertoireName;
       selectedRepertoire.color = repertoireColor;
       selectedRepertoire.notes = repertoireNotes;
-      selectedRepertoire.moveTree = moveTree;
+      selectedRepertoire.graph = repertoireGraph; // Save graph instead of moveTree
       selectedRepertoire.fullHistory = updatedFullHistory;
       selectedRepertoire.currentHistoryIndex = currentHistoryIndex;
       selectedRepertoire.currentPath = currentPath;
@@ -454,12 +637,12 @@
           console.error('Error details:', error);
           saveStatus = 'Save failed!';
         }
-              } catch (error) {
-          console.error('Error saving repertoire:', error);
-          saveStatus = 'Save failed!';
-        } finally {
-          isLoading = false;
-        }
+      } catch (error) {
+        console.error('Error saving repertoire:', error);
+        saveStatus = 'Save failed!';
+      } finally {
+        isLoading = false;
+      }
     }
   }
 
@@ -493,6 +676,16 @@
             repertoireName = '';
             repertoireNotes = '';
             moveTree = { fen: 'start', moves: [] };
+            repertoireGraph = {
+              nodes: {
+                'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1': {
+                  fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+                  isRoot: true,
+                  notes: ''
+                }
+              },
+              edges: []
+            };
             fullMoveHistory = [];
             currentHistoryIndex = -1;
             currentPath = [];
@@ -526,6 +719,46 @@
     initializeBoard();
   }
 
+  async function resetCorruptedRepertoire() {
+    if (!selectedRepertoireId) return;
+    
+    if (confirm('This will reset the current repertoire to an empty state. All moves will be lost. Continue?')) {
+      try {
+        // Reset to empty state
+        moveTree = { fen: 'start', moves: [] };
+        repertoireGraph = {
+          nodes: {
+            'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1': {
+              fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+              isRoot: true,
+              notes: ''
+            }
+          },
+          edges: []
+        };
+        fullMoveHistory = [];
+        currentHistoryIndex = -1;
+        currentPath = [];
+        currentNode = moveTree;
+        
+        // Reset board
+        const { Chess } = await import('chess.js');
+        chess = new Chess();
+        fen = 'start';
+        selectedSquare = null;
+        initializeBoard();
+        
+        // Save the reset repertoire
+        await saveRepertoire();
+        
+        alert('Repertoire has been reset successfully.');
+      } catch (error) {
+        console.error('Error resetting repertoire:', error);
+        alert('Error resetting repertoire. Please try again.');
+      }
+    }
+  }
+
   async function fetchLichessOpening() {
     try {
       // Convert 'start' to the actual starting position FEN
@@ -554,7 +787,9 @@
     const move = chess.move(san);
     if (move) {
       fen = chess.fen();
+      // Add move to both tree and graph for backward compatibility
       addMoveToTree(move.from, move.to, move.san);
+      addMoveToGraph(move.from, move.to, move.san);
       selectedSquare = null;
       legalMoves = getLegalMoves();
       updateBoard();
@@ -670,6 +905,194 @@
     updateBoard();
     // Optionally, clear move history or try to match the move tree
   }
+
+  // Conversion functions between tree and graph formats
+  function treeToGraph(tree) {
+    const nodes = {};
+    const edges = [];
+    
+    // Helper function to normalize FEN (remove last two numbers)
+    function normalizeFen(fen) {
+      if (fen === 'start') {
+        return 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+      }
+      const parts = fen.split(' ');
+      return parts.slice(0, 4).join(' '); // Remove move counter and halfmove clock
+    }
+    
+    // Add root node
+    const rootFen = normalizeFen(tree.fen);
+    nodes[rootFen] = {
+      fen: rootFen,
+      isRoot: true,
+      notes: tree.notes || ''
+    };
+    
+    // Recursive function to build graph
+    function addNodeToGraph(node, parentFen = null) {
+      if (!node.moves) return;
+      
+      node.moves.forEach((move) => {
+        const moveFen = normalizeFen(move.fen);
+        
+        // Create or get the target node
+        if (!nodes[moveFen]) {
+          nodes[moveFen] = {
+            fen: moveFen,
+            isRoot: false,
+            notes: move.notes || ''
+          };
+        }
+        
+        // Add edge
+        edges.push({
+          src: parentFen || rootFen,
+          dst: moveFen,
+          san: move.san,
+          uci: move.from + move.to,
+          notes: move.notes || ''
+        });
+        
+        // Recursively process child moves
+        addNodeToGraph(move, moveFen);
+      });
+    }
+    
+    // Build the graph starting from root
+    addNodeToGraph(tree);
+    
+    return { nodes, edges };
+  }
+  
+  function graphToTree(graph) {
+    if (!graph.nodes || Object.keys(graph.nodes).length === 0) {
+      return { fen: 'start', moves: [] };
+    }
+    
+    // Find root node
+    const rootFen = Object.keys(graph.nodes).find(fen => graph.nodes[fen].isRoot) || 
+                   Object.keys(graph.nodes)[0];
+    
+    if (!rootFen) return { fen: 'start', moves: [] };
+    
+    // Build adjacency list
+    const adjacency = {};
+    graph.edges.forEach(edge => {
+      if (!adjacency[edge.src]) adjacency[edge.src] = [];
+      adjacency[edge.src].push({
+        ...edge,
+        fen: edge.dst,
+        from: edge.uci.slice(0, 2),
+        to: edge.uci.slice(2, 4)
+      });
+    });
+    
+    // Track visited nodes to prevent cycles
+    const visited = new Set();
+    
+    // Recursive function to build tree with cycle detection
+    function buildTree(fen, depth = 0) {
+      // Prevent infinite recursion with depth limit
+      if (depth > 100) {
+        console.warn('Maximum depth reached in buildTree, possible cycle detected');
+        return { fen: fen, notes: '', moves: [] };
+      }
+      
+      // Check for cycles
+      if (visited.has(fen)) {
+        console.warn('Cycle detected in graph at FEN:', fen);
+        return { fen: fen, notes: '', moves: [] };
+      }
+      
+      const node = graph.nodes[fen];
+      if (!node) {
+        console.warn('Node not found for FEN:', fen);
+        return { fen: fen, notes: '', moves: [] };
+      }
+      
+      const moves = adjacency[fen] || [];
+      
+      // Mark this node as visited for this branch
+      visited.add(fen);
+      
+      const result = {
+        fen: fen,
+        notes: node.notes || '',
+        moves: moves.map(move => ({
+          ...move,
+          moves: buildTree(move.dst, depth + 1).moves
+        }))
+      };
+      
+      // Remove from visited set when backtracking
+      visited.delete(fen);
+      
+      return result;
+    }
+    
+    return buildTree(rootFen);
+  }
+  
+  // Convert current moveTree to graph format
+  function updateRepertoireGraph() {
+    repertoireGraph = treeToGraph(moveTree);
+  }
+  
+  // Validate graph structure to prevent infinite recursion
+  function validateGraph(graph) {
+    if (!graph || !graph.nodes || !graph.edges) {
+      return false;
+    }
+    
+    // Check for basic structure
+    if (Object.keys(graph.nodes).length === 0) {
+      return false;
+    }
+    
+    // Check for cycles by doing a simple depth-first search
+    const visited = new Set();
+    const recursionStack = new Set();
+    
+    function hasCycle(fen) {
+      if (recursionStack.has(fen)) {
+        return true; // Cycle detected
+      }
+      
+      if (visited.has(fen)) {
+        return false; // Already processed
+      }
+      
+      visited.add(fen);
+      recursionStack.add(fen);
+      
+      // Check all outgoing edges
+      const outgoingEdges = graph.edges.filter(edge => edge.src === fen);
+      for (const edge of outgoingEdges) {
+        if (hasCycle(edge.dst)) {
+          return true;
+        }
+      }
+      
+      recursionStack.delete(fen);
+      return false;
+    }
+    
+    // Check from root node
+    const rootFen = Object.keys(graph.nodes).find(fen => graph.nodes[fen].isRoot) || 
+                   Object.keys(graph.nodes)[0];
+    
+    return !hasCycle(rootFen);
+  }
+  
+  // Convert graph back to tree format
+  function updateMoveTree() {
+    if (validateGraph(repertoireGraph)) {
+      moveTree = graphToTree(repertoireGraph);
+    } else {
+      console.error('Invalid graph structure detected, resetting to empty tree');
+      moveTree = { fen: 'start', moves: [] };
+    }
+  }
 </script>
 
 <div class="container">
@@ -738,6 +1161,9 @@
     <button on:click={toggleRepertoireColor} class="btn btn-repertoire">
       {repertoireColor === 'white' ? 'White' : 'Black'} Repertoire
     </button>
+    {#if selectedRepertoireId}
+      <button on:click={resetCorruptedRepertoire} class="btn btn-warning">Reset Repertoire</button>
+    {/if}
   </div>
 
   <div class="main-content-3col">
@@ -848,7 +1274,7 @@
 
   {#if showRepertoireModal}
     <RepertoireGraph 
-      {moveTree}
+      {repertoireGraph}
       currentFen={fen}
       {repertoireName}
       {repertoireNotes}
